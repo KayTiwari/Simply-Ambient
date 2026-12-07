@@ -2,8 +2,18 @@
 
 This file records user-facing Simply Ambient releases. Version 2.0.0 is compared with the previous finished Android production build, 1.0.5.
 
-## 2.1.0 · September 2026
+## 2.1.0 · December 2026
 
+- A calmer look throughout: every panel is now clear glass that lets the page's color through, in place of the navy cards. Small labels are brighter so they stay readable when a playing tone lights the page.
+- The Session Chamber shows ripple rings behind the beat: three circles that move outward while a tone plays, slower for delta and quicker for gamma.
+- Tarot cards open with a plain reading of what the card means, upright or reversed, for all 78 cards. The traditional description of the card's imagery is still there, folded under "Imagery and tradition".
+- Drawing a new tarot card now deals a different card each time. The card source had begun returning the same cards for repeated requests.
+- Saved mixes lead the Quick Starts row, so a mix you save is the first thing you see.
+- Soundscape scenes are redrawn to sit clear of the player controls, with a true crescent moon on night scenes.
+- Deleting a mood or gratitude entry removes its mark from the practice calendar, and the gratitude streak, daily affirmation, horoscope, and mood charts all turn over with the day while the app stays open.
+- A pause from the lock screen, a headset, or another app now stops every layer, including imported audio. A soundscape volume change made during a crossfade is kept.
+- Breath phases are announced once each to screen readers.
+- Fixed a page that could shift sideways, a white sliver under the mini player, and several smaller layout slips.
 - Four new soundscapes: Box Fan, Ceiling Fan, Desk Fan, and Vent Hum, grouped under FANS & VENTS. The three fans take a Low, Medium, or High speed from the player card; the setting is remembered and a fan that is already turning changes speed in place. Each has its own animated scene: spinning rotors, an oscillating desk fan, and breathing vent slats.
 - Saving a preset while a soundscape plays now offers to save it as a mix. The mix keeps the soundscape, its volume, the tone volume, and the fan speed, and applying it brings the soundscape lane back.
 - Lock screen and media notification controls on Android and iOS show the current band and beat, or the soundscape, and a pause from the lock screen or a headphone button is reflected in the app.
