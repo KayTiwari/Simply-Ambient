@@ -17,8 +17,13 @@
 // sprites: each is a tiny standalone Svg pinned to its viewBox point with the
 // same cover-scale math, free to wander, glitter, or flicker on its own
 // native-driver transform.
+//
+// Two frames: textures and washes use the cover frame and may crop at the
+// sides. Subjects (moon, fans, vent, cabin windows, rails) use the stage
+// frame, which fits the band the hero card keeps clear above its text, so a
+// subject is whole at any card width and never sits under a control.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { LinearGradient as TintGradient } from 'expo-linear-gradient';
 import Svg, {
@@ -32,7 +37,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { Waveform, type IconProps } from 'phosphor-react-native';
-import { fanProfile, type FanSpeed } from './lib/soundscapeSynth';
+import { DESK_FAN_SWEEP_SECONDS, fanProfile, type FanSpeed } from './lib/soundscapeSynth';
 
 type SceneSoundscape = {
   id: string;
@@ -135,6 +140,31 @@ function useLoop(active: boolean, duration: number, lead = 0): Animated.Value {
   return v;
 }
 
+// A 0..1 sawtooth that keeps time with a clock started when it turns on (or
+// when restartKey changes). Each pass starts from wherever the clock says the
+// cycle is, so the gap between passes never adds up to drift against audio
+// that runs on the same period.
+function useClockedLoop(active: boolean, period: number, restartKey: unknown = null): Animated.Value {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!active) { v.stopAnimation(); v.setValue(0); return; }
+    let alive = true;
+    let anim: Animated.CompositeAnimation | null = null;
+    const startedAt = Date.now();
+    const run = () => {
+      const at = ((Date.now() - startedAt) % period) / period;
+      v.setValue(at);
+      anim = Animated.timing(v, { toValue: 1, duration: (1 - at) * period, easing: Easing.linear, useNativeDriver: true });
+      anim.start(({ finished }) => {
+        if (finished && alive) run();
+      });
+    };
+    run();
+    return () => { alive = false; anim?.stop(); v.setValue(0); };
+  }, [active, period, restartKey, v]);
+  return v;
+}
+
 // Eased there-and-back 0..1..0 while active; parked at 0 otherwise. The
 // optional lead delays the first swing so a field of elements starts out of
 // phase.
@@ -179,6 +209,51 @@ function useSequenceLoop(active: boolean, steps: SeqStep[], restValue = 0): Anim
 // Cover-scale math shared by every layer (preserveAspectRatio slice).
 function coverScale(w: number, h: number): number {
   return Math.max(w / W, h / H);
+}
+
+// A frame maps viewBox units to card pixels: px = unit * s + offset.
+type Frame = { s: number; ox: number; oy: number };
+
+function coverFrame(w: number, h: number): Frame {
+  const s = coverScale(w, h);
+  return { s, ox: (w - W * s) / 2, oy: (h - H * s) / 2 };
+}
+
+// The hero card pads its copy down by this much (soundscapeHero.paddingTop
+// in MoreView), leaving a band with no text or buttons. The stage frame fits
+// the whole viewBox height into that band and pins it to the right edge, so
+// a subject drawn inside the viewBox is always whole and clear of controls.
+// The scene icon covers stage x 237..295, y 18..76; subjects stay left of it.
+const STAGE_PX = 104;
+
+function stageFrame(w: number, h: number): Frame {
+  const s = Math.min(Math.min(STAGE_PX, h) / H, w / W);
+  return { s, ox: w - W * s, oy: 0 };
+}
+
+// Card pixels to stage units, for elements spaced along the card width.
+function stageX(w: number, h: number, px: number): number {
+  if (!w || !h) return 0;
+  const f = stageFrame(w, h);
+  return (px - f.ox) / f.s;
+}
+
+// A full-card Svg in stage units. The viewBox is the card itself expressed
+// in those units, so washes can run past the stage to the card edges.
+function StageSvg({ w, h, children }: { w: number; h: number; children: React.ReactNode }) {
+  if (!w || !h) return null;
+  const f = stageFrame(w, h);
+  return (
+    <Svg
+      width="100%"
+      height="100%"
+      viewBox={`${-f.ox / f.s} ${-f.oy / f.s} ${w / f.s} ${h / f.s}`}
+      preserveAspectRatio="none"
+      style={StyleSheet.absoluteFill}
+    >
+      {children}
+    </Svg>
+  );
 }
 
 // A vertically wrapping layer: pattern rendered at yOff 0 and H, drifting by
@@ -247,27 +322,28 @@ function WrapXLayer({
   );
 }
 
-// A tiny standalone Svg pinned to one viewBox point via the shared
-// cover-scale math, so a single element can carry its own native-driver
-// transform. Local coordinates run 0..size with the element centered.
+// A tiny standalone Svg pinned to one viewBox point via the shared frame
+// math (cover by default, stage on request), so a single element can carry
+// its own native-driver transform. Local coordinates run 0..size with the
+// element centered.
 function Sprite({
-  cx, cy, size, w, h, style, children,
+  cx, cy, size, w, h, stage = false, style, children,
 }: {
-  cx: number; cy: number; size: number; w: number; h: number;
+  cx: number; cy: number; size: number; w: number; h: number; stage?: boolean;
   style?: React.ComponentProps<typeof Animated.View>['style'];
   children: React.ReactNode;
 }) {
   if (!w || !h) return null;
-  const s = coverScale(w, h);
-  const px = size * s;
+  const f = stage ? stageFrame(w, h) : coverFrame(w, h);
+  const px = size * f.s;
   return (
     <Animated.View
       pointerEvents="none"
       style={[
         {
           position: 'absolute',
-          left: cx * s + (w - W * s) / 2 - px / 2,
-          top: cy * s + (h - H * s) / 2 - px / 2,
+          left: cx * f.s + f.ox - px / 2,
+          top: cy * f.s + f.oy - px / 2,
           width: px,
           height: px,
         },
@@ -309,9 +385,9 @@ function DriftSprite({
 // slight scale-up at the peak, each star on its own timetable.
 type Twinkle = { lead: number; rise: number; fall: number; rest: number };
 function TwinkleSprite({
-  playing, cx, cy, size, w, h, timing, baseOpacity, pop = 1.6, children,
+  playing, cx, cy, size, w, h, stage, timing, baseOpacity, pop = 1.6, children,
 }: {
-  playing: boolean; cx: number; cy: number; size: number; w: number; h: number;
+  playing: boolean; cx: number; cy: number; size: number; w: number; h: number; stage?: boolean;
   timing: Twinkle; baseOpacity: number; pop?: number; children: React.ReactNode;
 }) {
   const spark = useSequenceLoop(playing, [
@@ -323,7 +399,7 @@ function TwinkleSprite({
   const opacity = spark.interpolate({ inputRange: [0, 1], outputRange: [baseOpacity, 1] });
   const scale = spark.interpolate({ inputRange: [0, 1], outputRange: [1, pop] });
   return (
-    <Sprite cx={cx} cy={cy} size={size} w={w} h={h} style={{ opacity, transform: [{ scale }] }}>
+    <Sprite cx={cx} cy={cy} size={size} w={w} h={h} stage={stage} style={{ opacity, transform: [{ scale }] }}>
       {children}
     </Sprite>
   );
@@ -332,9 +408,9 @@ function TwinkleSprite({
 // A sprite whose light dips and recovers at odd intervals (cabin windows).
 type Flicker = { lead: number; dipA: number; dipB: number; rest: number };
 function FlickerSprite({
-  playing, cx, cy, size, w, h, flicker, children,
+  playing, cx, cy, size, w, h, stage, flicker, children,
 }: {
-  playing: boolean; cx: number; cy: number; size: number; w: number; h: number;
+  playing: boolean; cx: number; cy: number; size: number; w: number; h: number; stage?: boolean;
   flicker: Flicker; children: React.ReactNode;
 }) {
   const glow = useSequenceLoop(playing, [
@@ -346,7 +422,7 @@ function FlickerSprite({
     { delay: flicker.rest },
   ], 1);
   return (
-    <Sprite cx={cx} cy={cy} size={size} w={w} h={h} style={{ opacity: glow }}>
+    <Sprite cx={cx} cy={cy} size={size} w={w} h={h} stage={stage} style={{ opacity: glow }}>
       {children}
     </Sprite>
   );
@@ -373,18 +449,20 @@ function GlintSprite({
   );
 }
 
-// A layer that only breathes in opacity (dapple, stars, static).
+// A layer that only breathes in opacity (dapple, stars, static). Given a
+// stage size it draws in stage units; otherwise in the cover frame.
 function PulseLayer({
-  playing, duration, range, children,
+  playing, duration, range, stage, children,
 }: {
   playing: boolean; duration: number; range: [number, number];
+  stage?: { w: number; h: number };
   children: React.ReactNode;
 }) {
   const yoyo = useYoyo(playing, duration);
   const opacity = yoyo.interpolate({ inputRange: [0, 1], outputRange: range });
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
-      <SceneSvg>{children}</SceneSvg>
+      {stage ? <StageSvg w={stage.w} h={stage.h}>{children}</StageSvg> : <SceneSvg>{children}</SceneSvg>}
     </Animated.View>
   );
 }
@@ -454,6 +532,24 @@ const NIGHT_STARS = (() => {
   return Array.from({ length: 11 }, () => ({ x: 8 + r() * 220, y: 8 + r() * 70, halo: 2.6 + r() * 2, core: 0.7 + r() * 0.5, o: 0.55 + r() * 0.3 }));
 })();
 const STAR_MOTION = makeMotion(119, NIGHT_STARS.length, 4);
+// A crescent: a disc of radius 22 with a 17.5 disc, set 8 to the right, cut
+// out of it. The two arcs meet at the horns, where the circles cross. The
+// old path joined both arcs at the disc's top and bottom, which encloses no
+// area, so the moon never drew.
+const NIGHT_MOON = (() => {
+  const x = 192;
+  const y = 54;
+  const outer = 22;
+  const inner = 17.5;
+  const shift = 8;
+  const hornX = (outer * outer - inner * inner + shift * shift) / (2 * shift);
+  const hornY = Math.sqrt(outer * outer - hornX * hornX);
+  return {
+    x,
+    y,
+    d: `M${x + hornX} ${y - hornY} A${outer} ${outer} 0 1 0 ${x + hornX} ${y + hornY} A${inner} ${inner} 0 1 1 ${x + hornX} ${y - hornY} Z`,
+  };
+})();
 const NIGHT_FLIES = (() => {
   const r = prng(18);
   return Array.from({ length: 3 }, () => ({ x: 30 + r() * 260, y: 100 + r() * 12 }));
@@ -474,9 +570,35 @@ const STREAM_SPARKS = (() => {
   }));
 })();
 
+// The bottom ocean band's top edge as two cubic segments. The band path and
+// the foam are both built from these points, so the foam sits on the crest.
+type Pt = [number, number];
+const OCEAN_CREST: [Pt, Pt, Pt, Pt][] = [
+  [[0, 98], [70, 86], [120, 108], [190, 96]],
+  [[190, 96], [260, 84], [285, 84], [320, 98]],
+];
+const OCEAN_CREST_PATH = `M${OCEAN_CREST[0][0].join(' ')} ${OCEAN_CREST.map(
+  ([, c1, c2, end]) => `C${c1.join(' ')} ${c2.join(' ')} ${end.join(' ')}`,
+).join(' ')}`;
 const OCEAN_FOAM = (() => {
   const r = prng(3);
-  return Array.from({ length: 5 }, () => ({ x: 30 + r() * 260, y: 95 + r() * 6, r: 0.9 + r(), o: 0.14 + r() * 0.12 }));
+  const bez = (a: number, b: number, c: number, d: number, t: number) => {
+    const u = 1 - t;
+    return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+  };
+  // One fleck per slice of the middle of the crest, the part a phone-width
+  // card shows, each tucked just under the line.
+  return Array.from({ length: 6 }, (_, i) => {
+    const along = 0.44 + ((i + r()) / 6) * 0.9;
+    const [p0, p1, p2, p3] = OCEAN_CREST[Math.min(1, Math.floor(along))];
+    const t = along % 1;
+    return {
+      x: bez(p0[0], p1[0], p2[0], p3[0], t),
+      y: bez(p0[1], p1[1], p2[1], p3[1], t) + 0.6 + r() * 2.2,
+      r: 0.9 + r(),
+      o: 0.14 + r() * 0.12,
+    };
+  });
 })();
 
 const BREEZE_MOTES = (() => {
@@ -603,30 +725,40 @@ function useTide(active: boolean, lead: number, hold: number, rest: number): Ani
   return v;
 }
 
+// Viewbox units a band's layer runs past the card's bottom edge, so a lifted
+// band never exposes its underside. Band paths are filled down to H + this.
+const TIDE_OVERSHOOT = 20;
+
 function TideBand({
-  playing, lead, hold, rest, amp, children,
+  playing, lead, hold, rest, amp, w, h, children,
 }: {
   playing: boolean; lead: number; hold: number; rest: number; amp: number;
+  w: number; h: number;
   children: React.ReactNode;
 }) {
   const tide = useTide(playing, lead, hold, rest);
   const translateY = tide.interpolate({ inputRange: [0, 1], outputRange: [0, -amp] });
+  if (!w || !h) return null;
+  // The layer is taller than the card, so its viewBox grows by the same
+  // amount in units. Fitting the plain viewBox to the taller layer scaled
+  // the bands up and slid them off the frame the foam is drawn in.
+  const overshoot = TIDE_OVERSHOOT * coverScale(w, h);
   return (
     <Animated.View
       pointerEvents="none"
-      // Overshoot below the card so a lifted band never exposes its underside.
-      style={[StyleSheet.absoluteFill, { bottom: -16, transform: [{ translateY }] }]}
+      style={[StyleSheet.absoluteFill, { bottom: -overshoot, transform: [{ translateY }] }]}
     >
-      <SceneSvg>{children}</SceneSvg>
+      <SceneSvg vbH={H + TIDE_OVERSHOOT}>{children}</SceneSvg>
     </Animated.View>
   );
 }
 
-function OceanScene({ color, playing }: SceneProps) {
+function OceanScene({ color, playing, w, h }: SceneProps) {
+  const floor = `L320 ${H + TIDE_OVERSHOOT} L0 ${H + TIDE_OVERSHOOT} Z`;
   const bands = [
-    { d: 'M0 58 C55 46 95 66 160 56 S275 42 320 54 L320 140 L0 140 Z', top: 0.16 },
-    { d: 'M0 78 C60 64 110 88 175 76 S280 62 320 76 L320 140 L0 140 Z', top: 0.26 },
-    { d: 'M0 98 C70 86 120 108 190 96 S285 84 320 98 L320 140 L0 140 Z', top: 0.4 },
+    { d: `M0 58 C55 46 95 66 160 56 S275 42 320 54 ${floor}`, top: 0.16 },
+    { d: `M0 78 C60 64 110 88 175 76 S280 62 320 76 ${floor}`, top: 0.26 },
+    { d: `${OCEAN_CREST_PATH} ${floor}`, top: 0.4 },
   ];
   return (
     <>
@@ -635,21 +767,27 @@ function OceanScene({ color, playing }: SceneProps) {
         <Ellipse cx={235} cy={26} rx={150} ry={40} fill="url(#oGlow)" />
       </SceneSvg>
       {bands.map((b, i) => (
-        <TideBand key={i} playing={playing} {...TIDE_BANDS[i]}>
+        <TideBand key={i} playing={playing} w={w} h={h} {...TIDE_BANDS[i]}>
           <Defs><VGrad id={`oBand${i}`} color={color} stops={[[0, b.top], [1, 0.02]]} /></Defs>
           <Path d={b.d} fill={`url(#oBand${i})`} />
+          {/* Foam rides the bottom band, so it stays on the crest as the tide heaves. */}
+          {i === bands.length - 1
+            ? OCEAN_FOAM.map((f, j) => (
+              <Circle key={j} cx={f.x} cy={f.y} r={f.r} fill="#ffffff" opacity={f.o} />
+            ))
+            : null}
         </TideBand>
       ))}
-      <SceneSvg>
-        {OCEAN_FOAM.map((f, i) => (
-          <Circle key={i} cx={f.x} cy={f.y} r={f.r} fill="#ffffff" opacity={f.o} />
-        ))}
-      </SceneSvg>
     </>
   );
 }
 
 function ForestScene({ color, playing, w, h }: SceneProps) {
+  // Trunks stand at fixed fractions of the visible width. At their authored
+  // x the cover crop pushed both off a phone-width card.
+  const s = w && h ? coverScale(w, h) : 1;
+  const shown = w && h ? w / s : W;
+  const trunkX = (frac: number) => (W - shown) / 2 + shown * frac;
   return (
     <>
       <SceneSvg>
@@ -657,8 +795,8 @@ function ForestScene({ color, playing, w, h }: SceneProps) {
           <VGrad id="fTrunk" color={color} stops={[[0, 0.2], [1, 0]]} />
           <RGrad id="fFloor" color={color} stops={[[0, 0.14], [1, 0]]} />
         </Defs>
-        <Path d="M52 14 L57 14 L61 120 L46 120 Z" fill="url(#fTrunk)" opacity={0.5} />
-        <Path d="M236 2 L242 2 L248 120 L228 120 Z" fill="url(#fTrunk)" opacity={0.35} />
+        <Path transform={`translate(${trunkX(0.1)},0)`} d="M-2 14 L3 14 L7 120 L-8 120 Z" fill="url(#fTrunk)" opacity={0.5} />
+        <Path transform={`translate(${trunkX(0.72)},0)`} d="M-3 2 L3 2 L9 120 L-11 120 Z" fill="url(#fTrunk)" opacity={0.35} />
         <Ellipse cx={160} cy={126} rx={180} ry={26} fill="url(#fFloor)" />
       </SceneSvg>
       {FOREST_DAPPLE.map((d, i) => (
@@ -790,9 +928,11 @@ function NightScene({ color, playing, w, h }: SceneProps) {
           <RGrad id="nHalo" color={color} stops={[[0, 0.3], [1, 0]]} />
         </Defs>
         <Rect x={0} y={0} width={320} height={120} fill="url(#nSky)" />
-        <Circle cx={252} cy={34} r={34} fill="url(#nHalo)" />
-        <Path d="M252 12 A22 22 0 1 0 252 56 A17.5 17.5 0 1 1 252 12 Z" fill={color} opacity={0.75} />
       </SceneSvg>
+      <StageSvg w={w} h={h}>
+        <Circle cx={NIGHT_MOON.x} cy={NIGHT_MOON.y} r={40} fill="url(#nHalo)" />
+        <Path d={NIGHT_MOON.d} fill={color} opacity={0.75} />
+      </StageSvg>
       {NIGHT_STARS.map((s, i) => {
         const size = s.halo * 2 + 2;
         const c = size / 2;
@@ -867,19 +1007,24 @@ function CabinScene({ color, playing, w, h }: SceneProps) {
     { to: 0, duration: 160 },
     { delay: 2400 },
   ]);
+  // The whole view sits in the stage band: sky and strobe above the horizon,
+  // the window row just under it. Stars and windows spread along the card's
+  // own width; the dawn wash and horizon run edge to edge.
+  const left = stageX(w, h, 0);
+  const span = stageX(w, h, w) - left;
   return (
     <>
-      <PulseLayer playing={playing} duration={9000} range={[0.8, 1]}>
-        <Defs><VGrad id="cDawn" color={color} stops={[[0, 0], [0.55, 0.1], [0.78, 0.26], [1, 0.05]]} /></Defs>
-        <Rect x={0} y={40} width={320} height={80} fill="url(#cDawn)" />
-        <Rect x={0} y={82} width={320} height={1.4} fill={color} opacity={0.3} />
+      <PulseLayer playing={playing} duration={9000} range={[0.8, 1]} stage={{ w, h }}>
+        <Defs><VGrad id="cDawn" color={color} stops={[[0, 0], [0.36, 0.1], [0.54, 0.26], [0.72, 0.07], [1, 0]]} /></Defs>
+        <Rect x={left} y={40} width={span} height={116} fill="url(#cDawn)" />
+        <Rect x={left} y={80} width={span} height={1.4} fill={color} opacity={0.3} />
       </PulseLayer>
       {CABIN_STARS.map((s, i) => {
         const size = s.r * 2 + 2;
         return (
           <TwinkleSprite
-            key={i} playing={playing} cx={s.x} cy={s.y} size={size}
-            w={w} h={h} timing={CABIN_TWINKLES[i]} baseOpacity={s.o}
+            key={i} playing={playing} cx={left + (s.x / W) * span} cy={s.y} size={size}
+            w={w} h={h} stage timing={CABIN_TWINKLES[i]} baseOpacity={s.o}
           >
             <Circle cx={size / 2} cy={size / 2} r={s.r} fill="#ffffff" />
           </TwinkleSprite>
@@ -887,8 +1032,8 @@ function CabinScene({ color, playing, w, h }: SceneProps) {
       })}
       {[0, 1, 2, 3].map(i => (
         <FlickerSprite
-          key={i} playing={playing} cx={36 + i * 66} cy={104} size={40}
-          w={w} h={h} flicker={CABIN_FLICKERS[i]}
+          key={i} playing={playing} cx={left + span * (0.12 + i * 0.22)} cy={99} size={40}
+          w={w} h={h} stage flicker={CABIN_FLICKERS[i]}
         >
           <Defs><RGrad id={`cWin${i}`} color={color} stops={[[0, 0.34 - i * 0.06], [1, 0]]} /></Defs>
           <Ellipse cx={20} cy={20} rx={17} ry={11} fill={`url(#cWin${i})`} />
@@ -896,32 +1041,39 @@ function CabinScene({ color, playing, w, h }: SceneProps) {
         </FlickerSprite>
       ))}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: strobe }]}>
-        <SceneSvg>
+        <StageSvg w={w} h={h}>
           <Defs><RGrad id="cStrobe" color="#ffffff" stops={[[0, 0.5], [1, 0]]} /></Defs>
-          <Circle cx={296} cy={70} r={5} fill="url(#cStrobe)" />
-          <Circle cx={296} cy={70} r={1.2} fill="#ffffff" opacity={0.8} />
-        </SceneSvg>
+          <Circle cx={216} cy={58} r={5} fill="url(#cStrobe)" />
+          <Circle cx={216} cy={58} r={1.2} fill="#ffffff" opacity={0.8} />
+        </StageSvg>
       </Animated.View>
     </>
   );
 }
 
 function TrainScene({ color, playing, w, h }: SceneProps) {
+  // Rails and town lights sit in the stage band. The rails run the card's
+  // own width; the towns keep to its left two thirds, clear of the icon.
+  const left = stageX(w, h, 0);
+  const span = stageX(w, h, w) - left;
   return (
     <>
-      <SceneSvg>
+      <StageSvg w={w} h={h}>
         <Defs><HGrad id="trRail" color={color} stops={[[0, 0], [0.5, 0.4], [1, 0]]} /></Defs>
-        <Rect x={20} y={104} width={280} height={1.6} rx={0.8} fill="url(#trRail)" />
-        <Rect x={60} y={111} width={200} height={1.2} rx={0.6} fill="url(#trRail)" opacity={0.5} />
-      </SceneSvg>
-      <PulseLayer playing={playing} duration={3400} range={[0.45, 1]}>
+        <Rect x={left + span * 0.06} y={96} width={span * 0.88} height={1.6} rx={0.8} fill="url(#trRail)" />
+        <Rect x={left + span * 0.19} y={103} width={span * 0.62} height={1.2} rx={0.6} fill="url(#trRail)" opacity={0.5} />
+      </StageSvg>
+      <PulseLayer playing={playing} duration={3400} range={[0.45, 1]} stage={{ w, h }}>
         <Defs><RGrad id="trTown" color="#E8D28A" stops={[[0, 0.36], [1, 0]]} /></Defs>
-        {TRAIN_TOWNS.map((t, i) => (
-          <React.Fragment key={i}>
-            <Circle cx={t.x} cy={t.y} r={t.r} fill="url(#trTown)" />
-            <Circle cx={t.x} cy={t.y} r={1} fill="#E8D28A" opacity={0.7} />
-          </React.Fragment>
-        ))}
+        {TRAIN_TOWNS.map((t, i) => {
+          const x = left + span * (0.1 + ((t.x - 60) / 220) * 0.54);
+          return (
+            <React.Fragment key={i}>
+              <Circle cx={x} cy={t.y} r={t.r * 1.6} fill="url(#trTown)" />
+              <Circle cx={x} cy={t.y} r={1.3} fill="#E8D28A" opacity={0.7} />
+            </React.Fragment>
+          );
+        })}
       </PulseLayer>
       <WrapXLayer playing={playing} duration={2100} w={w} h={h} render={xOff => (
         <>
@@ -993,86 +1145,103 @@ function Rotor({
   );
 }
 
-const BOX_GRILLE = Array.from({ length: 9 }, (_, i) => 18 + i * 9.6);
+// Fan and vent subjects are laid out in stage units: whole inside the clear
+// band, with their right edge left of the scene icon.
+const BOX = { x: 128, y: 10, side: 96 };
+const BOX_GRILLE = Array.from({ length: 9 }, (_, i) => BOX.y + (BOX.side * (i + 1)) / 10);
 
 function BoxFanScene({ color, playing, w, h, speed }: FanSceneProps) {
   const rotate = useSpin(playing, ROTOR_MS[speed]);
-  const size = 104;
+  const size = 88;
+  const cx = BOX.x + BOX.side / 2;
+  const cy = BOX.y + BOX.side / 2;
   return (
     <>
-      <SceneSvg>
+      <StageSvg w={w} h={h}>
         <Defs>
           <RGrad id="bfGlow" color={color} stops={[[0, 0.16], [1, 0]]} />
           <VGrad id="bfFrame" color={color} stops={[[0, 0.22], [1, 0.08]]} />
         </Defs>
-        <Ellipse cx={236} cy={62} rx={120} ry={70} fill="url(#bfGlow)" />
-        <Rect x={182} y={8} width={108} height={108} rx={8} fill="url(#bfFrame)" />
-        <Rect x={182} y={8} width={108} height={108} rx={8} stroke={color} strokeWidth={1.2} strokeOpacity={0.35} fill="none" />
-      </SceneSvg>
-      <Sprite cx={236} cy={62} size={size} w={w} h={h} style={{ transform: [{ rotate }] }}>
-        <Rotor color={color} blades={5} size={size} inner={9} outer={46} sweep={0.72} opacity={0.42} hub={9} />
+        <Ellipse cx={cx} cy={cy} rx={120} ry={70} fill="url(#bfGlow)" />
+        <Rect x={BOX.x} y={BOX.y} width={BOX.side} height={BOX.side} rx={8} fill="url(#bfFrame)" />
+        <Rect x={BOX.x} y={BOX.y} width={BOX.side} height={BOX.side} rx={8} stroke={color} strokeWidth={1.2} strokeOpacity={0.35} fill="none" />
+      </StageSvg>
+      <Sprite cx={cx} cy={cy} size={size} w={w} h={h} stage style={{ transform: [{ rotate }] }}>
+        <Rotor color={color} blades={5} size={size} inner={8} outer={40} sweep={0.72} opacity={0.42} hub={8} />
       </Sprite>
-      <SceneSvg>
+      <StageSvg w={w} h={h}>
         {BOX_GRILLE.map((y, i) => (
-          <Rect key={i} x={186} y={y} width={100} height={1.1} fill={color} opacity={0.26} />
+          <Rect key={i} x={BOX.x + 4} y={y} width={BOX.side - 8} height={1.1} fill={color} opacity={0.26} />
         ))}
-        <Rect x={182} y={8} width={108} height={108} rx={8} stroke={color} strokeWidth={1.2} strokeOpacity={0.35} fill="none" />
-      </SceneSvg>
+        <Rect x={BOX.x} y={BOX.y} width={BOX.side} height={BOX.side} rx={8} stroke={color} strokeWidth={1.2} strokeOpacity={0.35} fill="none" />
+      </StageSvg>
     </>
   );
 }
 
 function CeilingFanScene({ color, playing, w, h, speed }: FanSceneProps) {
   const rotate = useSpin(playing, ceilingRevolutionMs(speed));
-  const size = 150;
+  const size = 108;
+  const cx = 170;
+  const cy = 58;
   return (
     <>
       <PulseLayer playing={playing} duration={7000} range={[0.85, 1]}>
-        <Defs>
-          <RGrad id="cfLamp" color="#F1E3C0" stops={[[0, 0.34], [0.4, 0.1], [1, 0]]} />
-          <VGrad id="cfCeiling" color={color} stops={[[0, 0.14], [1, 0]]} />
-        </Defs>
+        <Defs><VGrad id="cfCeiling" color={color} stops={[[0, 0.14], [1, 0]]} /></Defs>
         <Rect x={0} y={0} width={320} height={60} fill="url(#cfCeiling)" />
-        <Ellipse cx={226} cy={52} rx={96} ry={62} fill="url(#cfLamp)" />
       </PulseLayer>
-      <Sprite cx={226} cy={52} size={size} w={w} h={h} style={{ transform: [{ rotate }] }}>
-        <Rotor color={color} blades={5} size={size} inner={12} outer={72} sweep={0.42} opacity={0.36} hub={11} />
+      <PulseLayer playing={playing} duration={7000} range={[0.85, 1]} stage={{ w, h }}>
+        <Defs><RGrad id="cfLamp" color="#F1E3C0" stops={[[0, 0.34], [0.4, 0.1], [1, 0]]} /></Defs>
+        <Ellipse cx={cx} cy={cy} rx={84} ry={56} fill="url(#cfLamp)" />
+      </PulseLayer>
+      <Sprite cx={cx} cy={cy} size={size} w={w} h={h} stage style={{ transform: [{ rotate }] }}>
+        <Rotor color={color} blades={5} size={size} inner={9} outer={52} sweep={0.42} opacity={0.36} hub={8} />
       </Sprite>
-      <SceneSvg>
-        <Circle cx={226} cy={52} r={6} fill="#F1E3C0" opacity={0.6} />
-      </SceneSvg>
+      <StageSvg w={w} h={h}>
+        <Circle cx={cx} cy={cy} r={4.5} fill="#F1E3C0" opacity={0.6} />
+      </StageSvg>
     </>
   );
 }
 
-const CAGE_RINGS = [12, 20, 28, 36];
+const CAGE_RINGS = [11, 18, 25, 32];
+
+// The desk fan voice pans with sin(2 pi t / DESK_FAN_SWEEP_SECONDS): centered
+// at t = 0, fully right a quarter sweep later, fully left at three quarters.
+// The head follows the same curve, sampled finely enough that straight-line
+// interpolation between samples stays within a fraction of a percent of it.
+const SWAY_STEPS = 48;
+const SWAY_INPUT = Array.from({ length: SWAY_STEPS + 1 }, (_, i) => i / SWAY_STEPS);
+const SWAY_CURVE = SWAY_INPUT.map(t => Math.sin(Math.PI * 2 * t));
+const DESK = { x: 164, y: 50, reach: 28 };
 
 function DeskFanScene({ color, playing, w, h, speed }: FanSceneProps) {
   const rotate = useSpin(playing, ROTOR_MS[speed] * 0.7);
-  // The head swings across the card and back over one oscillation sweep.
-  const sway = useYoyo(playing, 10000);
-  const s = coverScale(w, h);
-  const translateX = sway.interpolate({ inputRange: [0, 1], outputRange: [-34 * s, 34 * s] });
-  const size = 84;
+  // A speed change starts a fresh voice at t = 0, so the sweep restarts too.
+  const sweep = useClockedLoop(playing, DESK_FAN_SWEEP_SECONDS * 1000, speed);
+  const reach = DESK.reach * stageFrame(w, h).s;
+  const translateX = sweep.interpolate({ inputRange: SWAY_INPUT, outputRange: SWAY_CURVE.map(v => v * reach) });
+  const size = 76;
   return (
     <>
-      <SceneSvg>
+      <StageSvg w={w} h={h}>
         <Defs><RGrad id="dfGlow" color={color} stops={[[0, 0.14], [1, 0]]} /></Defs>
-        <Ellipse cx={230} cy={70} rx={130} ry={64} fill="url(#dfGlow)" />
-        <Rect x={224} y={96} width={12} height={22} rx={3} fill={color} opacity={0.3} />
-        <Rect x={206} y={114} width={48} height={4} rx={2} fill={color} opacity={0.34} />
-      </SceneSvg>
+        <Ellipse cx={DESK.x} cy={DESK.y + 10} rx={130} ry={64} fill="url(#dfGlow)" />
+        {/* The stand reaches up behind the head, so the two stay joined at full swing. */}
+        <Rect x={DESK.x - 5} y={DESK.y + 12} width={10} height={45} rx={3} fill={color} opacity={0.3} />
+        <Rect x={DESK.x - 22} y={DESK.y + 55} width={44} height={4} rx={2} fill={color} opacity={0.34} />
+      </StageSvg>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateX }] }]}>
-        <Sprite cx={230} cy={58} size={size} w={w} h={h} style={{ transform: [{ rotate }] }}>
-          <Rotor color={color} blades={3} size={size} inner={7} outer={36} sweep={1.1} opacity={0.4} hub={7} />
+        <Sprite cx={DESK.x} cy={DESK.y} size={size} w={w} h={h} stage style={{ transform: [{ rotate }] }}>
+          <Rotor color={color} blades={3} size={size} inner={6.5} outer={32} sweep={1.1} opacity={0.4} hub={6.5} />
         </Sprite>
-        <Sprite cx={230} cy={58} size={size} w={w} h={h}>
+        <Sprite cx={DESK.x} cy={DESK.y} size={size} w={w} h={h} stage>
           {CAGE_RINGS.map((r, i) => (
             <Circle key={i} cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={0.9} strokeOpacity={0.32 - i * 0.04} fill="none" />
           ))}
           {[0, 1, 2, 3, 4, 5].map(i => {
             const a = (i / 6) * Math.PI;
-            const r = 38;
+            const r = 34;
             return (
               <Path
                 key={i}
@@ -1089,39 +1258,68 @@ function DeskFanScene({ color, playing, w, h, speed }: FanSceneProps) {
   );
 }
 
-const VENT_SLATS = Array.from({ length: 6 }, (_, i) => 22 + i * 13);
+const VENT = { x: 126, y: 8, w: 100, h: 92 };
+const VENT_SLATS = Array.from({ length: 6 }, (_, i) => VENT.y + 10 + i * 13);
 const VENT_RIBBONS = [
-  { x: 214, w: 16, o: 0.16, dur: 5200 },
-  { x: 240, w: 12, o: 0.12, dur: 6400 },
-  { x: 264, w: 18, o: 0.14, dur: 5800 },
+  { x: VENT.x + 18, w: 16, o: 0.16, dur: 5200 },
+  { x: VENT.x + 44, w: 12, o: 0.12, dur: 6400 },
+  { x: VENT.x + 68, w: 18, o: 0.14, dur: 5800 },
 ];
+
+// A ribbon of air rising through the vent plate. It wraps inside a window
+// the height of the plate: two copies, one plate apart, drift up by one
+// plate, and each copy fades to nothing at both ends so the seam is silent.
+function VentRibbon({
+  playing, color, id, x, width, opacity, duration, w, h,
+}: {
+  playing: boolean; color: string; id: string; x: number; width: number;
+  opacity: number; duration: number; w: number; h: number;
+}) {
+  const loop = useLoop(playing, duration);
+  if (!w || !h) return null;
+  const f = stageFrame(w, h);
+  const period = VENT.h * f.s;
+  const translateY = loop.interpolate({ inputRange: [0, 1], outputRange: [0, -period] });
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute', overflow: 'hidden',
+        left: f.ox + x * f.s, top: f.oy + VENT.y * f.s, width: width * f.s, height: period,
+      }}
+    >
+      <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: period * 2, opacity, transform: [{ translateY }] }}>
+        <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${VENT.h * 2}`} preserveAspectRatio="none">
+          <Defs><VGrad id={id} color={color} stops={[[0, 0], [0.4, 0.5], [1, 0]]} /></Defs>
+          <Rect x={0} y={0} width={width} height={VENT.h} rx={width / 2} fill={`url(#${id})`} />
+          <Rect x={0} y={VENT.h} width={width} height={VENT.h} rx={width / 2} fill={`url(#${id})`} />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+}
 
 function VentScene({ color, playing, w, h }: SceneProps) {
   return (
     <>
-      <SceneSvg>
+      <StageSvg w={w} h={h}>
         <Defs>
           <RGrad id="vtGlow" color={color} stops={[[0, 0.14], [1, 0]]} />
           <VGrad id="vtPlate" color={color} stops={[[0, 0.16], [1, 0.06]]} />
         </Defs>
-        <Ellipse cx={246} cy={60} rx={120} ry={66} fill="url(#vtGlow)" />
-        <Rect x={196} y={12} width={100} height={92} rx={6} fill="url(#vtPlate)" />
-        <Rect x={196} y={12} width={100} height={92} rx={6} stroke={color} strokeWidth={1.1} strokeOpacity={0.32} fill="none" />
-      </SceneSvg>
+        <Ellipse cx={VENT.x + VENT.w / 2} cy={VENT.y + VENT.h / 2} rx={120} ry={66} fill="url(#vtGlow)" />
+        <Rect x={VENT.x} y={VENT.y} width={VENT.w} height={VENT.h} rx={6} fill="url(#vtPlate)" />
+        <Rect x={VENT.x} y={VENT.y} width={VENT.w} height={VENT.h} rx={6} stroke={color} strokeWidth={1.1} strokeOpacity={0.32} fill="none" />
+      </StageSvg>
       {VENT_RIBBONS.map((rb, i) => (
-        <WrapYLayer
-          key={i} playing={playing} duration={rb.dur} w={w} h={h} direction={-1} opacity={rb.o}
-          render={yOff => (
-            <>
-              <Defs><VGrad id={`vtRib${i}`} color={color} stops={[[0, 0], [0.4, 0.5], [1, 0]]} /></Defs>
-              <Rect x={rb.x} y={yOff + 18} width={rb.w} height={70} rx={rb.w / 2} fill={`url(#vtRib${i})`} />
-            </>
-          )}
+        <VentRibbon
+          key={i} playing={playing} color={color} id={`vtRib${i}`}
+          x={rb.x} width={rb.w} opacity={rb.o} duration={rb.dur} w={w} h={h}
         />
       ))}
-      <PulseLayer playing={playing} duration={2600} range={[0.75, 1]}>
+      <PulseLayer playing={playing} duration={2600} range={[0.75, 1]} stage={{ w, h }}>
         {VENT_SLATS.map((y, i) => (
-          <Rect key={i} x={204} y={y} width={84} height={4.2} rx={2} fill={color} opacity={0.34 - i * 0.02} />
+          <Rect key={i} x={VENT.x + 8} y={y} width={VENT.w - 16} height={4.2} rx={2} fill={color} opacity={0.34 - i * 0.02} />
         ))}
       </PulseLayer>
     </>
@@ -1162,7 +1360,10 @@ export function SoundscapeScene({
   const [outgoing, setOutgoing] = useState<{ id: string; color: string } | null>(null);
   const dissolve = useRef(new Animated.Value(1)).current;
   const lastRef = useRef({ id, color });
-  useEffect(() => {
+  // A layout effect, so the outgoing layer is in place before the first
+  // paint of the new scene. A passive effect let the new art show at full
+  // strength for a frame before the dissolve began.
+  useLayoutEffect(() => {
     const last = lastRef.current;
     lastRef.current = { id, color };
     if (last.id === id) return;
