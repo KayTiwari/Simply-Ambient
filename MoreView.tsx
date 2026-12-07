@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  AppState,
   BackHandler,
   Easing,
   Linking,
@@ -51,9 +52,10 @@ import {
 import { SoundscapeScene, TileScene } from './SoundscapeScenes';
 import { FAN_SPEEDS, isFanSoundscape, type FanSpeed } from './lib/soundscapeSynth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CornerRipples, HeaderGlass } from './AmbientUI';
+import { CornerRipples, DECORATIVE_SVG_PROPS, Disclosure, HeaderGlass } from './AmbientUI';
+import { CLEAR_FILL } from './Panels';
 
-import { recordActivity, getStreak, notify, scheduleGratitudeReminder, logPractice, getPracticeLog } from './App';
+import { recordActivity, getStreak, notify, scheduleGratitudeReminder, logPractice, unlogPractice, getPracticeLog } from './App';
 import {
   PRACTICE_KINDS,
   mergePracticeTimestamps,
@@ -207,6 +209,8 @@ type Props = {
   // persistence. More clears its local journal mirrors only after this
   // verified destructive operation resolves.
   onWipeAllData: () => Promise<void>;
+  // False while another tab is showing. More stays mounted when hidden.
+  isActive?: boolean;
 };
 
 type SoundscapeOption = {
@@ -425,6 +429,7 @@ export default function MoreView({
   onChangeSingleColor,
   onReplayOnboarding,
   onWipeAllData,
+  isActive = true,
 }: Props) {
   const [moodLog, setMoodLog] = useState<MoodEntry[]>([]);
   const [gratitude, setGratitude] = useState<GratEntry[]>([]);
@@ -436,15 +441,30 @@ export default function MoreView({
   const [profileName, setProfileName] = useState<string | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
 
+  // More stays mounted between visits, so "on mount" reads go stale. This
+  // counts each return to the tab, and each tap on a pin whose room is
+  // already open, so those reads can run again.
+  const [visitTick, setVisitTick] = useState(0);
+  useEffect(() => {
+    if (isActive) setVisitTick(tick => tick + 1);
+  }, [isActive]);
+
+  // Replaying the intro can change the intention while More is mounted.
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_INTENT).then(v => {
+      if (v === 'sleep' || v === 'focus' || v === 'calm' || v === 'energy') setIntent(v);
+    }).catch(() => {});
+    // More stays mounted, so a streak that broke while the app was away has
+    // to be read again on each visit.
+    getStreak().then(setStreak).catch(() => {});
+  }, [visitTick]);
+
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_PROFILE).then(v => {
       const parsed = safeParse<Profile>(v, {});
       if (parsed && typeof parsed === 'object' && typeof parsed.name === 'string') {
         setProfileName(parsed.name);
       }
-    }).catch(() => {});
-    AsyncStorage.getItem(STORAGE_INTENT).then(v => {
-      if (v === 'sleep' || v === 'focus' || v === 'calm' || v === 'energy') setIntent(v);
     }).catch(() => {});
     AsyncStorage.getItem(STORAGE_MOOD).then(v => {
       const parsed = safeParse<MoodEntry[]>(v, []);
@@ -495,6 +515,9 @@ export default function MoreView({
     const next = moodLog.filter(m => !sameLocalDay(m.ts, dayTs));
     setMoodLog(next);
     AsyncStorage.setItem(STORAGE_MOOD, JSON.stringify(next)).catch(() => {});
+    // The practice calendar keeps its own mark for the day; take it off too
+    // so a deleted check-in stops counting toward the calendar and streak.
+    unlogPractice('mood', new Date(dayTs)).catch(() => {});
   }
 
   function saveGratitude(text: string) {
@@ -556,6 +579,12 @@ export default function MoreView({
     const next = gratitude.filter(g => g.ts !== ts);
     setGratitude(next);
     AsyncStorage.setItem(STORAGE_GRAT, JSON.stringify(next)).catch(() => {});
+    // A day can hold several entries; its calendar mark goes only with the
+    // last one.
+    if (!next.some(g => sameLocalDay(g.ts, ts))) {
+      unlogPractice('gratitude', new Date(ts)).catch(() => {});
+    }
+    getStreak().then(setStreak).catch(() => {});
   }
 
   // App verifies the destructive cross-tab cleanup. Clear these local mirrors
@@ -683,6 +712,8 @@ export default function MoreView({
     }
     if (page === p && transitionDestination.current === 'page') {
       setPageHistory([]);
+      // The room never unmounted, so let it refresh what it read on mount.
+      setVisitTick(tick => tick + 1);
       return;
     }
     animateOpen();
@@ -742,12 +773,13 @@ export default function MoreView({
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (page === null) return false;
+      // A room left open here must not swallow Back while another tab shows.
+      if (!isActive || page === null) return false;
       close();
       return true;
     });
     return () => subscription.remove();
-  }, [page, pageHistory]);
+  }, [page, pageHistory, isActive]);
 
   // Honor deep links into a specific sub-page (mini player -> Soundscapes).
   useEffect(() => {
@@ -836,6 +868,7 @@ export default function MoreView({
           {page === 'profile' && (
             <ProfilePage
               onBack={close}
+              visitTick={visitTick}
               onProfileChange={next => setProfileName(next.name?.trim() || null)}
               moodLog={moodLog}
               gratitude={gratitude}
@@ -850,6 +883,7 @@ export default function MoreView({
           {page === 'insights' && (
             <InsightsPage
               onBack={close}
+              visitTick={visitTick}
               counts={{
                 mood: moodLog.length,
                 gratitude: gratitude.length,
@@ -1000,6 +1034,9 @@ function Hub({
   // mounted underneath the softly fading sub-pages, so a one-shot storage read
   // here would go stale as soon as the user logs an entry.
   // Mood averages over the past 7 days, trend against the 7 days before.
+  // The local day is a dependency so the seven day window slides at midnight
+  // even when nothing new is logged.
+  const weeklyDayKey = new Date().toDateString();
   const weekly = useMemo(() => {
     const dayMs = 24 * 60 * 60 * 1000;
     const now = Date.now();
@@ -1021,7 +1058,7 @@ function Hub({
       gratCount: gratitude.filter(g => now - g.ts < 7 * dayMs).length,
       moodTrend: trend,
     };
-  }, [moodLog, gratitude]);
+  }, [moodLog, gratitude, weeklyDayKey]);
 
   // Time-aware greeting, with the first name when the profile has one.
   const hour = new Date().getHours();
@@ -1228,7 +1265,7 @@ function Hub({
               accent="#8FB8DE"
               label="Soundscapes"
               kicker="BUILT IN · OFFLINE"
-              sub="13 offline layers: rain, ocean, night air, distant thunder, travel hum, fire, and steady noise."
+              sub="17 offline layers: rain, ocean, night air, distant thunder, travel hum, fire, and steady noise."
               variant="wide"
               onPress={() => onOpen('soundscapes')}
             />
@@ -1350,20 +1387,12 @@ function HubTile({
         horizontal && styles.tileWide,
         feature && styles.tileFeature,
         disabled && styles.tileDisabled,
-        { borderColor: accent + '32', shadowColor: accent },
+        { borderColor: accent + '32' },
       ]}
       accessibilityRole="button"
       accessibilityLabel={disabled ? `${label}. Coming soon. ${sub}` : `${label}. ${sub}`}
       accessibilityState={{ disabled }}
     >
-      <LinearGradient
-        colors={[accent + (feature ? '2D' : '20'), 'rgba(28,29,53,0.94)', 'rgba(14,15,33,0.98)']}
-        locations={[0, 0.56, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
       {scene ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, disabled && { opacity: 0.08 }]}>
           {scene}
@@ -1812,10 +1841,16 @@ function AffirmationsPage({
       return;
     }
     let cancelled = false;
-    Notifications.getPermissionsAsync()
-      .then(res => { if (!cancelled) setNotifBlocked(res.status === 'denied'); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    const check = () => {
+      Notifications.getPermissionsAsync()
+        .then(res => { if (!cancelled) setNotifBlocked(res.status === 'denied'); })
+        .catch(() => {});
+    };
+    check();
+    // The permission prompt and a trip to system settings both bring the app
+    // back to the foreground, so the warning clears once access is granted.
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { cancelled = true; sub.remove(); };
   }, [notifPref, isExpoGo]);
 
   return (
@@ -1867,9 +1902,9 @@ function AffirmationsPage({
                 key={p}
                 activeOpacity={0.85}
                 onPress={() => onChangeNotifPref(p)}
-                accessibilityRole="switch"
+                accessibilityRole="radio"
                 accessibilityLabel={`Affirmation notifications: ${label}`}
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ checked: active }}
                 style={[
                   styles.notifPill,
                   active && { borderColor: '#9DC7AC', backgroundColor: '#9DC7AC22' },
@@ -1951,20 +1986,22 @@ function MoodPage({
     if (!backfillDate) return;
     const at = new Date(backfillDate);
     at.setHours(12, 0, 0, 0); // Noon local, a neutral time for a whole day.
-    onSaveMoodAt(at.getTime(), value);
+    // Today before noon would land in the future and be dropped by the save.
+    onSaveMoodAt(Math.min(at.getTime(), Date.now()), value);
     setBackfillDate(null);
   }
 
   // Per-day average over last 14 days for the graph.
   const dayBuckets = useMemo(() => {
     const days = 14;
-    const dayMs = 24 * 60 * 60 * 1000;
     const start = new Date(today);
     start.setHours(0, 0, 0, 0);
     const out: Array<{ date: Date; avg: number | null }> = [];
     for (let i = days - 1; i >= 0; i--) {
-      const dayStart = start.getTime() - i * dayMs;
-      const dayEnd = dayStart + dayMs;
+      // Calendar arithmetic, so a 23 or 25 hour day around a clock change
+      // does not shift an evening entry onto its neighbor.
+      const dayStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() - i).getTime();
+      const dayEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate() - i + 1).getTime();
       const inDay = moodLog.filter(e => e.ts >= dayStart && e.ts < dayEnd);
       out.push({
         date: new Date(dayStart),
@@ -1972,7 +2009,10 @@ function MoodPage({
       });
     }
     return out;
-  }, [moodLog]);
+    // today is a fresh Date on every render; its day string lets the fourteen
+    // day window slide at midnight without recomputing on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moodLog, today.toDateString()]);
 
   // Distinct local days with at least one entry, for the graph's empty and
   // sparse states.
@@ -2093,18 +2133,16 @@ function MoodPage({
           </Text>
         </TouchableOpacity>
 
-        {backfillOpen ? (
-          <>
-            <Text style={[styles.sectionSub, { marginTop: 12 }]}>
-              Pick a day, then choose how you remember feeling.
-            </Text>
-            <BackfillCalendar
-              moodLog={moodLog}
-              selected={backfillDate}
-              onSelectDay={selectBackfillDay}
-            />
-          </>
-        ) : null}
+        <Disclosure open={backfillOpen}>
+          <Text style={[styles.sectionSub, { marginTop: 12 }]}>
+            Pick a day, then choose how you remember feeling.
+          </Text>
+          <BackfillCalendar
+            moodLog={moodLog}
+            selected={backfillDate}
+            onSelectDay={selectBackfillDay}
+          />
+        </Disclosure>
 
         {backfillOpen && backfillDate ? (
           <View style={styles.backfillCard}>
@@ -2503,10 +2541,16 @@ function GratitudePage({
       return;
     }
     let cancelled = false;
-    Notifications.getPermissionsAsync()
-      .then(res => { if (!cancelled) setNotifBlocked(res.status === 'denied'); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    const check = () => {
+      Notifications.getPermissionsAsync()
+        .then(res => { if (!cancelled) setNotifBlocked(res.status === 'denied'); })
+        .catch(() => {});
+    };
+    check();
+    // The permission prompt and a trip to system settings both bring the app
+    // back to the foreground, so the warning clears once access is granted.
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { cancelled = true; sub.remove(); };
   }, [reminder]);
 
   function setReminderPref(p: GratReminderPref) {
@@ -3383,7 +3427,7 @@ const ROADMAP: Array<{
     phase: 'SHIPPED',
     shipped: true,
     items: [
-      { title: 'Built-in soundscapes', blurb: 'Thirteen offline layers, including rain, thunder, forest, travel hum, and steady noise.' },
+      { title: 'Built-in soundscapes', blurb: 'Seventeen offline layers, including rain, thunder, forest, travel hum, and steady noise.' },
       { title: 'Listening paths', blurb: 'Morning Focus, Evening Wind-down, and Deep Sleep now advance through their tones automatically.' },
       { title: 'Eyes-closed breath cues', blurb: 'Optional inhale, hold, and exhale tones make the practice possible without watching the screen.' },
       { title: 'Tarot spreads and lunar countdowns', blurb: 'Draw richer spreads and see which major moon phase comes next.' },
@@ -3724,6 +3768,9 @@ function SettingsPage({
   }, []);
 
   useEffect(() => {
+    // Hue 360 and hue 0 are the same color. Without this guard, dragging to
+    // the far right would snap the thumb back to the far left.
+    if (singleColor && stillColorFromHue(customHue) === singleColor) return;
     const selectedHue = hueFromHex(singleColor);
     if (selectedHue != null) setCustomHue(selectedHue);
   }, [singleColor]);
@@ -4216,7 +4263,7 @@ function BugReportPage({ onBack }: { onBack: () => void }) {
                 kind === k.id && { borderColor: '#D68097', backgroundColor: '#D6809722' },
               ]}
               accessibilityRole="radio"
-              accessibilityState={{ selected: kind === k.id }}
+              accessibilityState={{ checked: kind === k.id }}
             >
               <Text style={[styles.feedbackStampMark, kind === k.id && { color: '#D68097' }]}>
                 {k.id === 'feedback' ? '♡' : k.id === 'idea' ? '✦' : '!'}
@@ -4369,11 +4416,13 @@ function SunSignCard({
 
 function ProfilePage({
   onBack,
+  visitTick,
   onProfileChange,
   moodLog,
   gratitude,
 }: {
   onBack: () => void;
+  visitTick: number;
   onProfileChange?: (profile: Profile) => void;
   moodLog: MoodEntry[];
   gratitude: GratEntry[];
@@ -4386,7 +4435,7 @@ function ProfilePage({
   const [practiceLog, setPracticeLog] = useState<PracticeLog>({});
   useEffect(() => {
     getPracticeLog().then(setPracticeLog).catch(() => {});
-  }, []);
+  }, [visitTick]);
   const practiceView = useMemo(() => mergePracticeTimestamps(practiceLog, [
     ...moodLog.map(m => ({ ts: m.ts, kind: 'mood' as const })),
     ...gratitude.map(g => ({ ts: g.ts, kind: 'gratitude' as const })),
@@ -4567,7 +4616,7 @@ function ProfilePage({
                   onPress={() => setAnswer(i, idx as 0 | 1)}
                   accessibilityRole="radio"
                   accessibilityLabel={`${q.q} ${q.options[idx]}`}
-                  accessibilityState={{ selected: active }}
+                  accessibilityState={{ checked: active }}
                   style={[
                     styles.mbtiOption,
                     active && { borderColor: '#B39BE0', backgroundColor: '#B39BE022' },
@@ -4867,9 +4916,7 @@ function RoutineSigil({ routineId, color, size }: { routineId: string; color: st
       height={size}
       viewBox="0 0 24 24"
       pointerEvents="none"
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      {...DECORATIVE_SVG_PROPS}
     >
       {mark}
     </Svg>
@@ -5053,10 +5100,6 @@ function SoundscapesPage({
           },
         ]}
       >
-        <LinearGradient
-          colors={[tileAccent + '22', 'rgba(25,26,48,0.94)', 'rgba(13,14,31,0.98)']}
-          style={StyleSheet.absoluteFill}
-        />
         <View style={styles.soundscapeTileTop}>
           <View style={[styles.soundscapeGlyphBox, { backgroundColor: tileAccent + '22', borderColor: tileAccent + '77' }]}>
             <s.Icon size={22} color={tileAccent} weight="duotone" />
@@ -5067,7 +5110,7 @@ function SoundscapesPage({
         </View>
         <View style={styles.soundscapeTileCopy}>
           <Text style={styles.soundscapeName}>{s.name}</Text>
-          <Text style={styles.soundscapeBlurb} numberOfLines={2}>{s.blurb}</Text>
+          <Text style={styles.soundscapeBlurb} numberOfLines={3}>{s.blurb}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -5552,9 +5595,10 @@ const EXAMPLE_REFLECTION =
 type SavedReflection = { ts: number; kind: 'themes' | 'tarot'; text: string };
 
 function InsightsPage({
-  onBack, counts,
+  onBack, counts, visitTick,
 }: {
   onBack: () => void;
+  visitTick: number;
   // Live entry counts from the parent's state, one per toggleable source.
   counts: Record<AISourceKey, number>;
 }) {
@@ -5569,6 +5613,14 @@ function InsightsPage({
   const [sources, setSources] = useState<AISources>(DEFAULT_AI_SOURCES);
   const [hasTarot, setHasTarot] = useState(false);
 
+  // A card drawn in Stars after this room was opened from a pin.
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_TAROT).then(v => {
+      const parsed = safeParse<{ card?: unknown }>(v, {});
+      setHasTarot(!!(parsed && typeof parsed === 'object' && parsed.card));
+    }).catch(() => {});
+  }, [visitTick]);
+
   useEffect(() => {
     loadGeminiApiKey().then(v => {
       if (v) {
@@ -5582,10 +5634,6 @@ function InsightsPage({
         const parsed = JSON.parse(v) as Partial<AISources>;
         setSources({ ...DEFAULT_AI_SOURCES, ...parsed });
       } catch {}
-    }).catch(() => {});
-    AsyncStorage.getItem(STORAGE_TAROT).then(v => {
-      const parsed = safeParse<{ card?: unknown }>(v, {});
-      setHasTarot(!!(parsed && typeof parsed === 'object' && parsed.card));
     }).catch(() => {});
     AsyncStorage.getItem(STORAGE_LAST_REFLECTION).then(v => {
       const parsed = safeParse<SavedReflection | null>(v, null);
@@ -5670,19 +5718,19 @@ function InsightsPage({
         const sections: string[] = [];
         if (sources.mood) {
           const moodLines = moods.slice(0, 30).map(m =>
-            `${new Date(m.ts).toISOString().slice(0, 10)} · mood ${m.value}/5 (${moodLabel(m.value)})`,
+            `${practiceDayKey(new Date(m.ts))} · mood ${m.value}/5 (${moodLabel(m.value)})`,
           ).join('\n');
           sections.push('MOOD ENTRIES (newest first):\n' + (moodLines || '(no entries)'));
         }
         if (sources.gratitude) {
           const gratLines = grats.slice(0, 30).map(g =>
-            `${new Date(g.ts).toISOString().slice(0, 10)}: ${g.text}`,
+            `${practiceDayKey(new Date(g.ts))}: ${g.text}`,
           ).join('\n');
           sections.push('GRATITUDE ENTRIES (newest first):\n' + (gratLines || '(no entries)'));
         }
         if (sources.rant) {
           const rantLines = rants.slice(0, 15).map(r =>
-            `${new Date(r.ts).toISOString().slice(0, 10)}: ${r.text.slice(0, 600)}`,
+            `${practiceDayKey(new Date(r.ts))}: ${r.text.slice(0, 600)}`,
           ).join('\n---\n');
           sections.push('RANTS (newest first):\n' + (rantLines || '(no entries)'));
         }
@@ -5712,6 +5760,10 @@ function InsightsPage({
       }
 
       const text = await requestGeminiReflection(savedKey.trim(), prompt);
+      // A slow reply can land after "Wipe all data" has run. The wipe removes
+      // the key, so a missing key means this reflection must not be stored.
+      const keyStillSaved = await loadGeminiApiKey().catch(() => null);
+      if (!keyStillSaved) return;
       const entry: SavedReflection = {
         ts: Date.now(),
         kind: kind === 'journal' ? 'themes' : 'tarot',
@@ -5871,7 +5923,7 @@ function InsightsPage({
               >
                 <Text style={[
                   styles.aiSourceText,
-                  on ? { color: s.color } : { color: '#ffffff77' },
+                  on ? { color: s.color } : { color: '#ffffff8C' },
                 ]}>
                   {on ? '✓ ' : ''}{s.label} · {count}
                 </Text>
@@ -6076,20 +6128,18 @@ const styles = StyleSheet.create({
     marginTop: 16, paddingTop: 14,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)',
   },
-  hubPrivacyText: { color: '#7F8095', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
+  hubPrivacyText: { color: '#A0A1B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
   hubPrivacyDot: { width: 2, height: 2, borderRadius: 1, backgroundColor: '#77798F', marginHorizontal: 9 },
   tileGrid: {
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
   },
   tile: {
     position: 'relative', overflow: 'hidden',
-    backgroundColor: '#17182E',
+    backgroundColor: CLEAR_FILL,
     borderWidth: 1, borderRadius: 22,
     padding: 14, marginBottom: 10,
-    shadowOpacity: 0.10, shadowRadius: 12, shadowOffset: { width: 0, height: 7 },
-    elevation: 3,
   },
-  tileDisabled: { borderStyle: 'dashed', shadowOpacity: 0, elevation: 0 },
+  tileDisabled: { borderStyle: 'dashed' },
   tileHalf: { width: '48.5%', minHeight: 150, alignItems: 'flex-start' },
   tileWide: {
     width: '100%', minHeight: 92,
@@ -6130,7 +6180,7 @@ const styles = StyleSheet.create({
     fontFamily: 'CormorantGaramond_500Medium', fontSize: 24, lineHeight: 27, fontWeight: '500',
   },
   tileSub: {
-    color: '#9797AA', fontSize: 10.5, lineHeight: 15,
+    color: '#A2A2B5', fontSize: 10.5, lineHeight: 15,
     marginTop: 4,
   },
   tileSubLeft: { fontSize: 11.5, lineHeight: 17, maxWidth: 250 },
@@ -6156,7 +6206,7 @@ const styles = StyleSheet.create({
     borderRadius: 12, paddingVertical: 7,
   },
   pulseNum: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  pulseCap: { color: '#85869A', fontSize: 7, letterSpacing: 1.1, fontWeight: '700', marginTop: 2 },
+  pulseCap: { color: '#A1A2B6', fontSize: 7, letterSpacing: 1.1, fontWeight: '700', marginTop: 2 },
 
 
   // Sub-page
@@ -6185,7 +6235,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
   subNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  subBrand: { color: '#77788D', fontSize: 8.5, fontWeight: '800', letterSpacing: 2.2 },
+  subBrand: { color: '#A9AABD', fontSize: 8.5, fontWeight: '800', letterSpacing: 2.2 },
   subNavDot: { width: 6, height: 6, borderRadius: 3, opacity: 0.9 },
   subPinBtn: {
     width: 44, height: 44, borderRadius: 22, borderWidth: 1,
@@ -6197,7 +6247,9 @@ const styles = StyleSheet.create({
   subModeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 7 },
   subModeLine: { width: 18, height: 2, borderRadius: 1, marginRight: 8 },
   subMode: { fontSize: 9, fontWeight: '800', letterSpacing: 2.1 },
-  subHeaderSubtitle: { color: '#9B9CAF', fontSize: 11.5, lineHeight: 17, marginTop: 5, maxWidth: 255 },
+  // Bright enough to hold on the lit Alpha and Beta fields, where the
+  // earlier gray nearly disappeared.
+  subHeaderSubtitle: { color: '#D0CFDD', fontSize: 11.5, lineHeight: 17, marginTop: 5, maxWidth: 255 },
   subGlyphOrbit: {
     width: 78, height: 78, borderRadius: 39,
     borderWidth: 1, overflow: 'hidden',
@@ -6232,21 +6284,21 @@ const styles = StyleSheet.create({
   pageClosingLine: { width: 28, height: 1 },
   pageClosingGlyph: { fontSize: 15, marginHorizontal: 10 },
   pageClosingLabel: {
-    width: '100%', color: '#6F7083', fontSize: 7.5, fontWeight: '800',
+    width: '100%', color: '#A1A2B5', fontSize: 7.5, fontWeight: '800',
     letterSpacing: 1.5, textAlign: 'center', marginTop: 7,
   },
 
   // Section rhythm: every section starts with this label; the baked-in
   // margins keep spacing consistent without inline overrides.
   sectionLabel: {
-    color: '#9293A8', fontSize: 9, letterSpacing: 2.3, fontWeight: '800',
+    color: '#A0A1B6', fontSize: 9, letterSpacing: 2.3, fontWeight: '800',
     marginTop: 28, marginBottom: 9,
   },
   sectionSub: {
     color: '#B8B7C5', fontSize: 12.5,
     marginBottom: 12, lineHeight: 19,
   },
-  emptyText: { color: '#ffffff77', fontSize: 12, lineHeight: 18, marginTop: 4 },
+  emptyText: { color: '#ffffff8C', fontSize: 12, lineHeight: 18, marginTop: 4 },
 
   safetyBody: {
     color: '#C5C4D1',
@@ -6268,7 +6320,7 @@ const styles = StyleSheet.create({
     color: '#F7F5FC', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 20, lineHeight: 23, marginTop: 5,
   },
-  safetyHeroCopy: { color: '#9697AA', fontSize: 10.5, lineHeight: 15, marginTop: 5 },
+  safetyHeroCopy: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginTop: 5 },
   safetyPanelStack: { marginTop: 16, gap: 11 },
   safetyPanel: { padding: 17 },
   safetyPanelHeading: { flexDirection: 'row', alignItems: 'center', marginBottom: 11 },
@@ -6315,7 +6367,7 @@ const styles = StyleSheet.create({
   },
   affirmDate: { color: '#9DC7AC', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8 },
   affirmRule: { width: 28, height: 1, backgroundColor: '#9DC7AC66', marginVertical: 17 },
-  affirmCarry: { color: '#838598', fontSize: 10.5, marginTop: 13, fontStyle: 'italic' },
+  affirmCarry: { color: '#A0A2B5', fontSize: 10.5, marginTop: 13, fontStyle: 'italic' },
   bigAffirmCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderRadius: 18, padding: 22,
@@ -6345,7 +6397,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
   notifPillText: { color: '#ffffff99', fontSize: 12, fontWeight: '600', letterSpacing: 1 },
-  notifHint: { color: '#ffffff77', fontSize: 12, marginTop: 8, lineHeight: 18 },
+  notifHint: { color: '#ffffff8C', fontSize: 12, marginTop: 8, lineHeight: 18 },
   notifWarn: { color: '#E0A470', fontSize: 12, marginTop: 8, lineHeight: 18 },
   customReminderCard: {
     marginTop: 12, paddingHorizontal: 15, paddingTop: 14, paddingBottom: 15,
@@ -6367,7 +6419,7 @@ const styles = StyleSheet.create({
   },
   customReminderFieldWrap: { width: 64 },
   customReminderFieldLabel: {
-    color: '#858597', fontSize: 7, fontWeight: '800', letterSpacing: 1.3,
+    color: '#A2A2B4', fontSize: 7, fontWeight: '800', letterSpacing: 1.3,
     textAlign: 'center', marginBottom: 4,
   },
   customReminderField: {
@@ -6387,7 +6439,7 @@ const styles = StyleSheet.create({
   },
   customReminderMeridiemBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   customReminderMeridiemBtnActive: { backgroundColor: 'rgba(224,164,112,0.20)' },
-  customReminderMeridiemText: { color: '#858597', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  customReminderMeridiemText: { color: '#A2A2B4', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   customReminderMeridiemTextActive: { color: '#E0A470' },
   customReminderSave: {
     minHeight: 48, marginTop: 14, borderRadius: 999,
@@ -6412,7 +6464,7 @@ const styles = StyleSheet.create({
     fontSize: 22, lineHeight: 25, marginTop: 4,
   },
   moodHeroStatus: {
-    color: '#85869A', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.2,
+    color: '#A1A2B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.2,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
     borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5, marginTop: 5,
   },
@@ -6442,7 +6494,7 @@ const styles = StyleSheet.create({
     borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14,
   },
   settingLabel: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  settingRowChevron: { color: '#ffffff66', fontSize: 20, fontWeight: '300', marginTop: -2 },
+  settingRowChevron: { color: '#ffffff8C', fontSize: 20, fontWeight: '300', marginTop: -2 },
   settingToggle: {
     paddingHorizontal: 16, paddingVertical: 6,
     borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)',
@@ -6473,7 +6525,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
   },
   customHueSlider: { width: '100%', height: 46 },
-  customColorHint: { color: '#7F8092', fontSize: 10, lineHeight: 14, marginTop: -2 },
+  customColorHint: { color: '#A1A2B4', fontSize: 10, lineHeight: 14, marginTop: -2 },
   settingsPreview: { minHeight: 190, marginTop: 8, padding: 18, justifyContent: 'flex-end' },
   settingsPreviewCopy: { maxWidth: 220 },
   settingsPreviewKicker: { color: '#E9D9A6', fontSize: 8, fontWeight: '800', letterSpacing: 1.8 },
@@ -6509,7 +6561,7 @@ const styles = StyleSheet.create({
   calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   calWeekday: {
     width: '14.28%', textAlign: 'center',
-    color: '#ffffff55', fontSize: 9, fontWeight: '700', letterSpacing: 1,
+    color: '#ffffff8C', fontSize: 9, fontWeight: '700', letterSpacing: 1,
     marginBottom: 4,
   },
   calCell: {
@@ -6529,13 +6581,13 @@ const styles = StyleSheet.create({
   },
   practiceLegendCount: { color: '#ffffffaa', fontSize: 11, marginRight: 'auto' },
   practiceLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  practiceLegendText: { color: '#ffffff77', fontSize: 10, letterSpacing: 0.4 },
+  practiceLegendText: { color: '#ffffff8C', fontSize: 10, letterSpacing: 0.4 },
 
   graphLabelRow: {
     position: 'absolute', bottom: 6, left: 18, right: 18,
     flexDirection: 'row', justifyContent: 'space-between',
   },
-  graphLabelText: { color: '#ffffff66', fontSize: 9, letterSpacing: 1 },
+  graphLabelText: { color: '#ffffff8C', fontSize: 9, letterSpacing: 1 },
 
   backfillCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
@@ -6626,7 +6678,7 @@ const styles = StyleSheet.create({
   gratItemText: { color: '#ffffffdd', fontSize: 14, lineHeight: 20, flex: 1 },
   gratDelBtn: { paddingHorizontal: 6, paddingVertical: 2 },
 
-  rantDate: { color: '#ffffff77', fontSize: 10, letterSpacing: 1.5, fontWeight: '700', marginBottom: 4 },
+  rantDate: { color: '#ffffff8C', fontSize: 10, letterSpacing: 1.5, fontWeight: '700', marginBottom: 4 },
   rantLetGoBtn: { alignSelf: 'center', marginTop: 12, paddingVertical: 6, paddingHorizontal: 12 },
   rantInput: {
     color: '#fff', fontSize: 14.5, lineHeight: 22,
@@ -6643,7 +6695,7 @@ const styles = StyleSheet.create({
   releaseCloudMark: { flexDirection: 'row', alignItems: 'center', marginRight: 9 },
   releaseCloudDot: { height: 5, borderRadius: 3, backgroundColor: '#D68097' },
   releaseSheetMeta: { color: '#D68097', fontSize: 8, fontWeight: '800', letterSpacing: 1.4 },
-  releaseCount: { marginLeft: 'auto', color: '#77788E', fontSize: 7.5, fontWeight: '700', letterSpacing: 1 },
+  releaseCount: { marginLeft: 'auto', color: '#A0A1B7', fontSize: 7.5, fontWeight: '700', letterSpacing: 1 },
   releaseRule: { height: 1, marginHorizontal: 16, marginTop: 13, backgroundColor: '#D6809733' },
   releaseInput: {
     minHeight: 200, fontFamily: 'CormorantGaramond_500Medium',
@@ -6654,14 +6706,14 @@ const styles = StyleSheet.create({
     position: 'relative', zIndex: 4,
     color: '#F4EDF2', backgroundColor: 'transparent', opacity: 1,
   },
-  releasePromptLabel: { color: '#8B8C9F', fontSize: 8, fontWeight: '800', letterSpacing: 1.5, marginTop: 15 },
+  releasePromptLabel: { color: '#A1A2B5', fontSize: 8, fontWeight: '800', letterSpacing: 1.5, marginTop: 15 },
   releasePrivacyBar: {
     flexDirection: 'row', alignItems: 'center',
     borderWidth: 1, borderColor: 'rgba(214,128,151,0.18)',
     backgroundColor: 'rgba(214,128,151,0.055)', borderRadius: 14,
     paddingHorizontal: 12, paddingVertical: 10, marginTop: 12,
   },
-  releasePrivacyText: { flex: 1, color: '#9293A6', fontSize: 10.5, lineHeight: 15, marginLeft: 8 },
+  releasePrivacyText: { flex: 1, color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginLeft: 8 },
   releaseNote: {
     position: 'relative', overflow: 'hidden',
     borderColor: 'rgba(214,128,151,0.22)',
@@ -6690,7 +6742,7 @@ const styles = StyleSheet.create({
   },
   manifestSeedGlyph: { color: '#B39BE0', fontSize: 22 },
   manifestComposerKicker: { color: '#B39BE0', fontSize: 8, fontWeight: '800', letterSpacing: 1.6 },
-  manifestComposerHint: { color: '#8F90A4', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
+  manifestComposerHint: { color: '#A1A2B6', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
   manifestOrbitItem: {
     position: 'relative', overflow: 'hidden',
     borderColor: 'rgba(179,155,224,0.24)', paddingLeft: 16,
@@ -6725,7 +6777,7 @@ const styles = StyleSheet.create({
   groundRingMiddle: { width: 164, height: 164 },
   groundRingInner: { width: 108, height: 108 },
   groundStepLabel: {
-    color: '#ffffff66', fontSize: 10, letterSpacing: 2, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 10, letterSpacing: 2, fontWeight: '700',
     marginBottom: 8,
   },
   groundStepNum: { fontSize: 52, width: undefined },
@@ -6766,7 +6818,7 @@ const styles = StyleSheet.create({
   },
   supportBtnText: { color: '#0B0B1F', fontWeight: '800', letterSpacing: 0.3, fontSize: 13 },
   supportFootnote: {
-    color: '#ffffff77', fontSize: 12,
+    color: '#ffffff8C', fontSize: 12,
     textAlign: 'center', marginTop: 16, lineHeight: 18,
   },
   roadmapItem: {
@@ -6799,8 +6851,11 @@ const styles = StyleSheet.create({
     padding: 17, marginBottom: 12, minHeight: 190,
   },
   routineBackdropSigil: {
-    position: 'absolute', right: -18, top: -26,
-    opacity: 0.3, transform: [{ rotate: '6deg' }],
+    // Sits in the open middle of the card, between the step names and their
+    // durations. At the top corner the emblem ran straight through the
+    // "MIN TOTAL" pill.
+    position: 'absolute', right: 58, top: 44,
+    opacity: 0.2, transform: [{ rotate: '6deg' }],
   },
   routineEyebrow: { fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 7 },
   routineTitleRow: {
@@ -6812,7 +6867,7 @@ const styles = StyleSheet.create({
   },
   // Small caps microlabel, same pill idiom as soundscapeSoon.
   routineTotal: {
-    color: '#ffffff66', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)', borderRadius: 999,
   },
@@ -6839,7 +6894,7 @@ const styles = StyleSheet.create({
   routineStatusWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
   routineStatusDot: { width: 6, height: 6, borderRadius: 3 },
   routineStatusText: {
-    flexShrink: 1, color: '#ffffff77', fontSize: 8, fontWeight: '800', letterSpacing: 1.35,
+    flexShrink: 1, color: '#ffffff8C', fontSize: 8, fontWeight: '800', letterSpacing: 1.35,
   },
   routineAction: {
     minHeight: 36, paddingHorizontal: 12, borderWidth: 1, borderRadius: 999,
@@ -6895,7 +6950,7 @@ const styles = StyleSheet.create({
   },
   soundscapeCard: {
     width: '48.5%', minHeight: 146,
-    backgroundColor: '#17182E', overflow: 'hidden',
+    backgroundColor: CLEAR_FILL, overflow: 'hidden',
     borderRadius: 20, padding: 13, marginBottom: 10,
     borderWidth: 1,
   },
@@ -6910,9 +6965,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   soundscapeName: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  soundscapeBlurb: { color: '#9293A6', fontSize: 10.5, lineHeight: 15, marginTop: 4 },
+  soundscapeBlurb: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginTop: 4 },
   soundscapeSoon: {
-    color: '#ffffff66', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)', borderRadius: 999,
   },
@@ -6927,7 +6982,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   feedbackStampMark: {
-    color: '#7F8092', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#A1A2B4', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 22, lineHeight: 23,
   },
   feedbackStampText: { color: '#9B9CAF', fontSize: 9.5, fontWeight: '700', marginTop: 3 },
@@ -6958,8 +7013,8 @@ const styles = StyleSheet.create({
     shadowColor: '#D68097', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
   },
   bugSendText: { color: '#0B0B1F', fontWeight: '700', letterSpacing: 0.2, fontSize: 14 },
-  bugAppInfoPreview: { color: '#ffffff77', fontSize: 11, marginTop: 3 },
-  bugAppInfoHint: { color: '#ffffff66', fontSize: 11, lineHeight: 16, marginTop: 8 },
+  bugAppInfoPreview: { color: '#ffffff8C', fontSize: 11, marginTop: 3 },
+  bugAppInfoHint: { color: '#ffffff8C', fontSize: 11, lineHeight: 16, marginTop: 8 },
 
   privacyCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
@@ -6999,14 +7054,14 @@ const styles = StyleSheet.create({
   },
   identityTokens: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   identityToken: {
-    color: '#999AAD', fontSize: 7.5, fontWeight: '800', letterSpacing: 1,
+    color: '#A1A2B5', fontSize: 7.5, fontWeight: '800', letterSpacing: 1,
     borderWidth: 1, borderColor: 'rgba(179,155,224,0.28)',
     borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4,
   },
   profileCoordinates: { padding: 16 },
   profileFieldRow: { flexDirection: 'row', gap: 10 },
   profilePrivacyLine: {
-    color: '#77788D', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.3,
+    color: '#A0A1B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.3,
     textAlign: 'center', marginTop: 14,
   },
 
@@ -7052,7 +7107,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#D8A0B066', backgroundColor: '#191A31',
   },
   compatOrbitJoinText: { color: '#D8A0B0', fontSize: 18 },
-  compatOrbitHint: { color: '#999AAD', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 270 },
+  compatOrbitHint: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 270 },
   compatCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderRadius: 14, padding: 14,
@@ -7073,7 +7128,7 @@ const styles = StyleSheet.create({
     color: '#ffffffcc', fontSize: 12, fontStyle: 'italic',
     marginTop: 6, lineHeight: 17,
   },
-  sunSignCaption: { color: '#ffffff66', fontSize: 11, marginTop: 8, lineHeight: 15 },
+  sunSignCaption: { color: '#ffffff8C', fontSize: 11, marginTop: 8, lineHeight: 15 },
   natalWheelCard: { alignItems: 'center', paddingVertical: 18, paddingHorizontal: 16, marginTop: 8 },
   natalWheelKicker: { color: '#B39BE0', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8 },
   natalWheelWrap: { width: 236, height: 236, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
@@ -7083,15 +7138,15 @@ const styles = StyleSheet.create({
     color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 18, lineHeight: 20,
   },
-  natalWheelMeta: { color: '#8B8C9F', fontSize: 7, fontWeight: '800', letterSpacing: 1, marginTop: 2 },
-  natalWheelCaption: { color: '#9293A6', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 280 },
+  natalWheelMeta: { color: '#A1A2B5', fontSize: 7, fontWeight: '800', letterSpacing: 1, marginTop: 2 },
+  natalWheelCaption: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 280 },
   compatSignsRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly',
     marginBottom: 12,
   },
   compatSignCol: { alignItems: 'center', flex: 1 },
   compatPairGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontSize: 36 },
-  compatPairJoin: { color: '#ffffff55', fontSize: 18, paddingHorizontal: 6 },
+  compatPairJoin: { color: '#ffffff8C', fontSize: 18, paddingHorizontal: 6 },
   compatReflection: { color: '#ffffffcc', fontSize: 13, lineHeight: 20 },
   compatComingSoon: {
     marginTop: 24, padding: 16,
@@ -7133,7 +7188,7 @@ const styles = StyleSheet.create({
     fontSize: 12, fontWeight: '700', letterSpacing: 0.6,
   },
   aiFootnote: {
-    color: '#ffffff77', fontSize: 12,
+    color: '#ffffff8C', fontSize: 12,
     marginTop: 18, lineHeight: 18, textAlign: 'center',
   },
 

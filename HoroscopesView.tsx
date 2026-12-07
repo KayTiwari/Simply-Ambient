@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Platform,
   ScrollView,
@@ -49,12 +50,14 @@ import { MoonDisc, type LunarInfo } from './App';
 import {
   AmbientSurface,
   AmbientVeil,
+  Disclosure,
   EditorialHeader,
   EditorialSection,
   StatusStrip,
 } from './AmbientUI';
 import type { Zodiac } from './lib/content';
 import { lunarCountdownLabel } from './lib/lunar';
+import { tarotDisplayName, tarotMajorKey, tarotReadingFor } from './lib/content/tarot';
 
 const HOROSCOPE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 // Local calendar date (not UTC), so "today" matches what the user sees.
@@ -73,13 +76,30 @@ function horoscopeCacheKey(signId: string, period: string) {
 const TAROT_CACHE_KEY = '@simply_ambient_tarot_v1';
 const TAROT_TTL_MS = 24 * 60 * 60 * 1000;
 
+// React Native's Android client has no default timeout, so a stalled
+// connection would leave the loading state up forever. Give up after a
+// while and let the caller fall back to its cached or error state.
+const FETCH_TIMEOUT_MS = 12000;
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // freehoroscopeapi.com sends no CORS headers, so the browser build routes
 // through our same-origin Vercel proxy (/api/*). Native fetches the API
 // directly. Both return the identical response shape.
 const ON_WEB = Platform.OS === 'web';
 const ON_ANDROID = Platform.OS === 'android';
 function tarotUrl(n: number, includeMinor: boolean): string {
-  const query = `n=${n}${includeMinor ? '&minor=true' : ''}`;
+  // The API's CDN caches by URL, so an unchanging URL handed back the same
+  // "random" cards on every draw. A throwaway parameter keeps each one fresh.
+  const fresh = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const query = `n=${n}${includeMinor ? '&minor=true' : ''}&_=${fresh}`;
   return ON_WEB
     ? `/api/tarot?${query}`
     : `https://freehoroscopeapi.com/api/v1/tarot/cards/random?${query}`;
@@ -216,7 +236,6 @@ const MAJOR_TAROT_VISUALS: Record<string, TarotVisual> = {
   moon: { Icon: MoonStars, upright: 'MYSTERY', reversed: 'CONFUSION' },
   sun: { Icon: Sun, upright: 'VITALITY', reversed: 'DIMMED JOY' },
   judgement: { Icon: BellRinging, upright: 'AWAKENING', reversed: 'SELF-DOUBT' },
-  judgment: { Icon: BellRinging, upright: 'AWAKENING', reversed: 'SELF-DOUBT' },
   world: { Icon: GlobeHemisphereWest, upright: 'COMPLETION', reversed: 'UNFINISHED' },
 };
 
@@ -228,8 +247,10 @@ const SUIT_TAROT_VISUALS: Array<{ match: RegExp; visual: TarotVisual }> = [
 ];
 
 function tarotVisualFor(name: string): TarotVisual {
-  const normalized = name.toLowerCase().replace(/^the\s+/, '').replace(/[^a-z]/g, '');
-  const major = MAJOR_TAROT_VISUALS[normalized];
+  // tarotMajorKey folds the API's older names in ("Fortitude" is Strength,
+  // "The Last Judgment" is Judgement) so those cards keep their own emblem.
+  const majorKey = tarotMajorKey(name);
+  const major = majorKey ? MAJOR_TAROT_VISUALS[majorKey] : undefined;
   if (major) return major;
   return SUIT_TAROT_VISUALS.find(item => item.match.test(name))?.visual
     ?? { Icon: Sparkle, upright: 'REFLECTION', reversed: 'RECONSIDER' };
@@ -247,16 +268,18 @@ function isMinorArcana(card: TarotCard): boolean {
 }
 
 // The random endpoint defaults to majors. Passing minor=true expands the pool
-// to all 78 cards. Draw in small batches and dedupe defensively.
+// to all 78 cards. Draw in small batches and dedupe defensively. Each batch is
+// shuffled here as well, so the draw stays varied even if a cache in between
+// hands back a batch it has served before.
 async function fetchCards(count: number, includeMinor: boolean): Promise<TarotCard[]> {
   const out: TarotCard[] = [];
   const seen = new Set<string>();
   const attempts = 3;
   for (let i = 0; i < attempts && out.length < count; i++) {
-    const r = await fetch(tarotUrl(10, includeMinor));
+    const r = await fetchWithTimeout(tarotUrl(10, includeMinor));
     if (!r.ok) continue;
     const json = await r.json();
-    const cards: TarotCard[] = Array.isArray(json?.cards) ? json.cards : [];
+    const cards: TarotCard[] = shuffled(Array.isArray(json?.cards) ? json.cards : []);
     for (const c of cards) {
       if (!c?.name || seen.has(c.name)) continue;
       if (!includeMinor && isMinorArcana(c)) continue;
@@ -266,6 +289,15 @@ async function fetchCards(count: number, includeMinor: boolean): Promise<TarotCa
     }
   }
   return out;
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const copy = items.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 export default function HoroscopesView({
@@ -294,6 +326,16 @@ export default function HoroscopesView({
   const [tarotReversed, setTarotReversed] = useState(false);
   // The card sits face-down until tapped, once per visit. The reveal is the point.
   const [tarotRevealed, setTarotRevealed] = useState(false);
+  // Waite's long description of the picture stays folded away until asked
+  // for; the reading for the drawn orientation is what shows first.
+  const [imageryOpen, setImageryOpen] = useState(false);
+  useEffect(() => { setImageryOpen(false); }, [tarot]);
+  const tarotReading = tarot ? tarotReadingFor(tarot.name, tarotReversed) : null;
+  const tarotTraditional = tarot
+    ? ((tarotReversed ? tarot.meaning_rev : tarot.meaning_up) ?? tarot.meaning_up ?? '')
+    : '';
+  const tarotRevealedRef = useRef(false);
+  useEffect(() => { tarotRevealedRef.current = tarotRevealed; }, [tarotRevealed]);
   const [tarotLoading, setTarotLoading] = useState(false);
   const [tarotError, setTarotError] = useState(false);
   const tarotDrawGenerationRef = useRef(0);
@@ -373,6 +415,37 @@ export default function HoroscopesView({
     setPickerOpen(false);
   };
 
+  // This view stays mounted for the life of the app, so "today" has to be
+  // re-read whenever the app comes back to the foreground. dayStamp re-runs
+  // the horoscope load on a new local day; foregroundTick re-checks whether
+  // the card of the moment is older than a day.
+  const [dayStamp, setDayStamp] = useState(localDayStamp);
+  const [foregroundTick, setForegroundTick] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      setDayStamp(localDayStamp());
+      setForegroundTick(tick => tick + 1);
+    });
+    // The header date is read fresh on every render, so the forecast has to
+    // turn over at midnight too, even while the app stays in front.
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleMidnight = () => {
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(24, 0, 2, 0);
+      midnightTimer = setTimeout(() => {
+        setDayStamp(localDayStamp());
+        scheduleMidnight();
+      }, Math.max(1000, next.getTime() - now.getTime()));
+    };
+    scheduleMidnight();
+    return () => {
+      sub.remove();
+      if (midnightTimer) clearTimeout(midnightTimer);
+    };
+  }, []);
+
   // Guards the tarot fetch callbacks against setState after unmount.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -440,6 +513,13 @@ export default function HoroscopesView({
 
   async function drawTarot() {
     const drawGeneration = ++tarotDrawGenerationRef.current;
+    // If the draw fails the earlier card stays on the table, so it should
+    // come back the way it was left instead of face down like a new card.
+    const wasRevealed = tarotRevealedRef.current;
+    const restoreEarlierCard = () => {
+      setTarotError(true);
+      setTarotRevealed(wasRevealed);
+    };
     setTarotError(false);
     setTarotLoading(true);
     setTarotRevealed(false);
@@ -455,11 +535,11 @@ export default function HoroscopesView({
         setTarot(c);
         setTarotReversed(reversed);
       } else {
-        setTarotError(true);
+        restoreEarlierCard();
       }
     } catch {
       if (mountedRef.current && tarotDrawGenerationRef.current === drawGeneration) {
-        setTarotError(true);
+        restoreEarlierCard();
       }
     } finally {
       if (mountedRef.current && tarotDrawGenerationRef.current === drawGeneration) {
@@ -496,8 +576,11 @@ export default function HoroscopesView({
   }, []);
 
   // On first open: show the cached card immediately, refresh once a day.
+  // Returning to the foreground only re-checks the age; the card already on
+  // the table is left alone unless it has gone stale.
   useEffect(() => {
     let cancelled = false;
+    const firstOpen = foregroundTick === 0;
     AsyncStorage.getItem(TAROT_CACHE_KEY).then(raw => {
       if (cancelled) return;
       let stale = true;
@@ -505,16 +588,18 @@ export default function HoroscopesView({
         try {
           const cached = JSON.parse(raw) as { ts: number; card: TarotCard; reversed?: boolean };
           if (cached?.card) {
-            setTarot(cached.card);
-            setTarotReversed(cached.reversed === true);
+            if (firstOpen) {
+              setTarot(cached.card);
+              setTarotReversed(cached.reversed === true);
+            }
             stale = Date.now() - cached.ts >= TAROT_TTL_MS;
           }
         } catch {}
       }
       if (stale) drawTarot();
-    }).catch(() => drawTarot());
+    }).catch(() => { if (firstOpen) drawTarot(); });
     return () => { cancelled = true; };
-  }, []);
+  }, [foregroundTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -552,7 +637,7 @@ export default function HoroscopesView({
       }
 
       try {
-        const r = await fetch(url);
+        const r = await fetchWithTimeout(url);
         if (!r.ok) throw new Error('bad response');
         const json = await r.json();
         const text =
@@ -578,7 +663,7 @@ export default function HoroscopesView({
     })();
 
     return () => { cancelled = true; };
-  }, [mySign.id, mySign.name, period]);
+  }, [mySign.id, mySign.name, period, dayStamp]);
 
   const dateText = new Date().toLocaleDateString(undefined, {
     weekday: 'long', month: 'long', day: 'numeric',
@@ -624,7 +709,7 @@ export default function HoroscopesView({
           accent={accent}
         />
         <View style={styles.body}>
-          <AmbientSurface accent={accent} quiet showOrb={false} style={styles.modeSurface}>
+          <AmbientSurface accent={accent} quiet style={styles.modeSurface}>
             <View
               style={styles.modeRow}
               accessibilityRole="tablist"
@@ -706,7 +791,7 @@ export default function HoroscopesView({
                 accent={mySign.color}
               />
           {/* Today / week / month widget */}
-          <AmbientSurface accent={mySign.color} showOrb={false} style={styles.todayCard}>
+          <AmbientSurface accent={mySign.color} style={styles.todayCard}>
             <View style={styles.todayRow}>
               <View style={[styles.signBadge, { borderColor: mySign.color + '88', backgroundColor: mySign.color + '16' }]}>
                 <Text style={[styles.signBadgeGlyph, { color: mySign.color }]}>{textGlyph(mySign.glyph)}</Text>
@@ -748,15 +833,14 @@ export default function HoroscopesView({
             </View>
           </AmbientSurface>
 
-          {pickerOpen ? (
-            <>
+          <Disclosure open={pickerOpen}>
               <EditorialSection
                 eyebrow="YOUR LENS"
                 title="Choose your sign"
                 subtitle="Choose a sign; you can change it whenever you need."
                 accent={mySign.color}
               />
-              <AmbientSurface accent={mySign.color} quiet showOrb={false} style={styles.pickerSurface}>
+              <AmbientSurface accent={mySign.color} quiet style={styles.pickerSurface}>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -788,8 +872,7 @@ export default function HoroscopesView({
                   })}
                 </ScrollView>
               </AmbientSurface>
-            </>
-          ) : null}
+          </Disclosure>
 
           <EditorialSection
             index="02"
@@ -854,7 +937,7 @@ export default function HoroscopesView({
             })}
           </View>
 
-          <AmbientSurface accent={mySign.color} showOrb={false} style={styles.manuscript}>
+          <AmbientSurface accent={mySign.color} style={styles.manuscript}>
             <View style={styles.manuscriptHeading}>
               <Text style={[styles.manuscriptKicker, { color: mySign.color }]}>{periodLabel}</Text>
               <Text style={[styles.manuscriptGlyph, { color: mySign.color }]}>{textGlyph(mySign.glyph)}</Text>
@@ -901,7 +984,7 @@ export default function HoroscopesView({
               />
 
           {/* TAROT CARD OF THE DAY */}
-          <AmbientSurface accent="#B39BE0" showOrb={false} style={styles.tarotCard}>
+          <AmbientSurface accent="#B39BE0" style={styles.tarotCard}>
             <View style={styles.tarotHeaderRow}>
               <View>
                 <Text style={styles.cardLabel}>DAILY DRAW</Text>
@@ -950,7 +1033,7 @@ export default function HoroscopesView({
                   height={252}
                   revealed={tarotRevealed}
                   onReveal={() => setTarotRevealed(true)}
-                  label={tarotRevealed ? `${tarot.name}, ${tarotReversed ? 'reversed' : 'upright'}` : 'Reveal your card'}
+                  label={tarotRevealed ? `${tarotDisplayName(tarot.name)}, ${tarotReversed ? 'reversed' : 'upright'}` : 'Reveal your card'}
                   back={<CardBack width={156} height={252} />}
                   face={<CardFace name={tarot.name} reversed={tarotReversed} />}
                 />
@@ -964,17 +1047,62 @@ export default function HoroscopesView({
                   <View style={styles.tarotInterpretation}>
                     <Text style={styles.tarotInterpretationLabel}>WHAT IT MAY INVITE</Text>
                     <Text style={styles.tarotMeaningLead}>
-                      {(tarotReversed ? tarot.meaning_rev : tarot.meaning_up) ?? tarot.meaning_up ?? ''}
+                      {tarotReading?.lead ?? tarotTraditional}
                     </Text>
-                    {tarot.desc ? <Text style={styles.tarotDesc}>{tarot.desc}</Text> : null}
+                    {tarotReading ? <Text style={styles.tarotMeaningBody}>{tarotReading.body}</Text> : null}
                     <StatusStrip
                       accent={tarotReversed ? '#D68097' : '#9DC7AC'}
                       label={tarotReversed ? 'REVERSED' : 'UPRIGHT'}
-                      detail={tarot.name}
+                      detail={tarotDisplayName(tarot.name)}
                       active
                     />
+                    {tarot.desc || (tarotReading && tarotTraditional) ? (
+                      <>
+                        <TouchableOpacity
+                          onPress={() => setImageryOpen(open => !open)}
+                          activeOpacity={0.82}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: imageryOpen }}
+                          accessibilityLabel="The card's imagery and traditional meaning"
+                          style={[styles.imageryToggle, imageryOpen && styles.imageryToggleOpen]}
+                        >
+                          <View style={styles.deckChoiceCopy}>
+                            <Text style={styles.deckChoiceLabel}>IMAGERY AND TRADITION</Text>
+                            <Text style={styles.deckChoiceTitle}>The card as Waite described it</Text>
+                          </View>
+                          <View style={styles.deckChoiceState}>
+                            <Text style={styles.deckChoiceStateText}>{imageryOpen ? 'HIDE' : 'READ'}</Text>
+                          </View>
+                        </TouchableOpacity>
+                        <Disclosure open={imageryOpen}>
+                          <View style={styles.imageryBody}>
+                            {tarotReading && tarotTraditional ? (
+                              <>
+                                <Text style={styles.imageryLabel}>
+                                  {tarotReversed ? 'TRADITIONAL KEYWORDS · REVERSED' : 'TRADITIONAL KEYWORDS'}
+                                </Text>
+                                <Text style={styles.imageryKeywords}>{tarotTraditional}</Text>
+                              </>
+                            ) : null}
+                            {tarot.desc ? (
+                              <>
+                                <Text style={styles.imageryLabel}>THE PICTURE ON THE CARD</Text>
+                                {tarot.desc.split(/\n+/).filter(Boolean).map((paragraph, i) => (
+                                  <Text key={i} style={styles.imageryText}>{paragraph.trim()}</Text>
+                                ))}
+                              </>
+                            ) : null}
+                          </View>
+                        </Disclosure>
+                      </>
+                    ) : null}
                   </View>
                 )}
+                {tarotError ? (
+                  <Text style={styles.stateHint} accessibilityLiveRegion="polite">
+                    A new card could not arrive, so your earlier card is still here. Check your connection and try the redraw button again.
+                  </Text>
+                ) : null}
               </View>
             ) : tarotError ? (
               <View style={styles.readingState}>
@@ -999,7 +1127,7 @@ export default function HoroscopesView({
             subtitle="Choose a shape, then turn each position in its own time."
             accent="#B39BE0"
           />
-          <AmbientSurface accent="#B39BE0" quiet showOrb={false} style={styles.spreadRoom}>
+          <AmbientSurface accent="#B39BE0" quiet style={styles.spreadRoom}>
             <View style={styles.spreadChoiceHeader}>
               <Text style={styles.spreadChoiceLabel}>CHOOSE THE SHAPE</Text>
               {spreadSize != null ? (
@@ -1052,6 +1180,11 @@ export default function HoroscopesView({
                 <Text style={styles.spreadGuide}>
                   {activeSpreadReading?.includeMinor ? 'Major + minor arcana' : 'Major arcana'} · Turn each card in its own time.
                 </Text>
+                {spreadError ? (
+                  <Text style={styles.stateHint} accessibilityLiveRegion="polite">
+                    A fresh spread could not be laid, so the earlier one is still here. Check your connection and try again.
+                  </Text>
+                ) : null}
                 {/* Wrapping rows sized so nothing scrolls or clips: 3 across,
                     5 as 3+2, 7 as 4+3. Meanings collect in a list below as
                     cards are revealed. */}
@@ -1062,7 +1195,7 @@ export default function HoroscopesView({
                     const cw = spreadSize === 7 ? 70 : 90;
                     const ch = spreadSize === 7 ? 114 : 146;
                     return (
-                      <View key={i} style={styles.spreadSlot}>
+                      <View key={`${spreadSize}-${i}`} style={styles.spreadSlot}>
                         <Text style={styles.spreadPos} numberOfLines={1}>{pos}</Text>
                         <FlipCard
                           width={cw}
@@ -1083,7 +1216,7 @@ export default function HoroscopesView({
                               };
                             })
                           }
-                          label={revealed ? `${item.card.name}, ${item.reversed ? 'reversed' : 'upright'}` : `Turn the ${pos} card`}
+                          label={revealed ? `${tarotDisplayName(item.card.name)}, ${item.reversed ? 'reversed' : 'upright'}` : `Turn the ${pos} card`}
                           back={<CardBack width={cw} height={ch} compact />}
                           face={<CardFace name={item.card.name} reversed={item.reversed} compact small={spreadSize === 7} />}
                         />
@@ -1100,10 +1233,13 @@ export default function HoroscopesView({
                       return (
                         <View key={i} style={styles.spreadReadItem}>
                           <Text style={styles.spreadPos}>
-                            {pos} · {item.card.name}{item.reversed ? ' · reversed' : ''}
+                            {pos} · {tarotDisplayName(item.card.name)}{item.reversed ? ' · reversed' : ''}
                           </Text>
                           <Text style={styles.spreadReadMeaning}>
-                            {(item.reversed ? item.card.meaning_rev : item.card.meaning_up) ?? item.card.meaning_up ?? ''}
+                            {tarotReadingFor(item.card.name, item.reversed)?.lead
+                              ?? (item.reversed ? item.card.meaning_rev : item.card.meaning_up)
+                              ?? item.card.meaning_up
+                              ?? ''}
                           </Text>
                         </View>
                       );
@@ -1279,7 +1415,7 @@ function CardFace({
             small && { fontSize: 12, lineHeight: 15, paddingHorizontal: 4 },
           ]}
         >
-          {name}
+          {tarotDisplayName(name)}
         </Text>
         <Text style={[styles.cardOrient, small && { fontSize: 7, letterSpacing: 1.2 }, { color: reversed ? '#D68097' : '#9DC7AC' }]}>
           {reversed ? 'REVERSED' : 'UPRIGHT'}
@@ -1292,7 +1428,8 @@ function CardFace({
 const styles = StyleSheet.create({
   scrollContent: { flexGrow: 1 },
   body: { paddingHorizontal: 20 },
-  modeSurface: { padding: 5, marginBottom: 2 },
+  // Sits where the page glow is brightest, so its glass runs a shade deeper.
+  modeSurface: { padding: 5, marginBottom: 2, backgroundColor: 'rgba(14,15,34,0.54)' },
   modeRow: { flexDirection: 'row', gap: MODE_SEGMENT_GAP, position: 'relative' },
   modeSelectionPill: {
     position: 'absolute', left: 0, top: 0, bottom: 0,
@@ -1330,7 +1467,7 @@ const styles = StyleSheet.create({
   modeGlyph: { fontSize: 17 },
   modeCopy: { flex: 1 },
   modeLabel: { color: '#C1BFCE', fontSize: 9, fontWeight: '800', letterSpacing: 1.2 },
-  modeHint: { color: '#7F8092', fontSize: 9.5, marginTop: 2 },
+  modeHint: { color: '#C2C2D2', fontSize: 9.5, marginTop: 2 },
   modeContent: { width: '100%' },
 
   skyRule: { height: 1, marginTop: 16, backgroundColor: 'rgba(255,255,255,0.08)' },
@@ -1348,7 +1485,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(7,8,23,0.22)',
   },
   illuminationNumber: { fontSize: 13, fontWeight: '800' },
-  illuminationLabel: { color: '#77788B', fontSize: 7, fontWeight: '800', letterSpacing: 1.2, marginTop: 2 },
+  illuminationLabel: { color: '#A1A2B5', fontSize: 7, fontWeight: '800', letterSpacing: 1.2, marginTop: 2 },
   pickerSurface: { paddingVertical: 10, paddingLeft: 10 },
 
   manuscript: { padding: 20, minHeight: 220 },
@@ -1369,7 +1506,7 @@ const styles = StyleSheet.create({
     paddingTop: 14, marginTop: 8,
   },
   fallbackNoteTitle: { color: '#D0CEDA', fontSize: 11.5, fontWeight: '700' },
-  fallbackNoteText: { color: '#858698', fontSize: 11, lineHeight: 16, marginTop: 4 },
+  fallbackNoteText: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, marginTop: 4 },
 
   readingState: { minHeight: 146, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   stateGlyph: { color: '#B39BE0', fontSize: 28, marginBottom: 8 },
@@ -1377,27 +1514,27 @@ const styles = StyleSheet.create({
     color: '#F5F2FB', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 19, lineHeight: 23, textAlign: 'center', marginTop: 10,
   },
-  stateHint: { color: '#898A9D', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
+  stateHint: { color: '#A1A2B5', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
 
   tarotRoomTitle: {
     color: '#F8F4FF', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 23, lineHeight: 26, marginTop: 3,
   },
   deckChoiceCopy: { flex: 1 },
-  deckChoiceLabel: { color: '#8C8D9F', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
+  deckChoiceLabel: { color: '#A1A2B4', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
   deckChoiceTitle: { color: '#DAD6E4', fontSize: 11.5, marginTop: 3 },
   deckChoiceState: {
     minWidth: 57, minHeight: 30, borderRadius: 15,
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  deckChoiceStateText: { color: '#8E8FA1', fontSize: 7.5, fontWeight: '800', letterSpacing: 1 },
+  deckChoiceStateText: { color: '#A1A2B4', fontSize: 7.5, fontWeight: '800', letterSpacing: 1 },
   tarotStage: { alignItems: 'center', paddingTop: 5 },
   tarotPrompt: { width: '100%', marginTop: 17, gap: 8 },
   tarotPromptTitle: {
     color: '#F2EFF8', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 18, textAlign: 'center',
   },
-  tarotPromptText: { color: '#9293A5', fontSize: 11, lineHeight: 16, textAlign: 'center', marginBottom: 3 },
+  tarotPromptText: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, textAlign: 'center', marginBottom: 3 },
   tarotInterpretation: { width: '100%', marginTop: 18 },
   tarotInterpretationLabel: { color: '#B39BE0', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, textAlign: 'center' },
 
@@ -1408,7 +1545,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   spreadChoiceLabel: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7 },
-  spreadGuide: { color: '#8E8FA2', fontSize: 11, fontStyle: 'italic', textAlign: 'center', marginTop: 15 },
+  spreadGuide: { color: '#A1A2B5', fontSize: 11, fontStyle: 'italic', textAlign: 'center', marginTop: 15 },
   spreadReadHeading: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 2 },
   spreadEmpty: { minHeight: 150, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22 },
   spreadEmptyGlyph: { color: '#B39BE0', fontSize: 29 },
@@ -1416,14 +1553,14 @@ const styles = StyleSheet.create({
     color: '#F3F0F8', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 19, marginTop: 9, textAlign: 'center',
   },
-  spreadEmptyText: { color: '#87889A', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
+  spreadEmptyText: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
 
   closing: { alignItems: 'center', marginTop: 31, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   closingLine: { width: 30, height: 1 },
   closingGlyph: { fontSize: 16, marginHorizontal: 10 },
   todayCard: { padding: 18 },
   todayLabel: {
-    color: '#8F90A3', fontSize: 8, letterSpacing: 1.6, fontWeight: '800',
+    color: '#A1A2B5', fontSize: 8, letterSpacing: 1.6, fontWeight: '800',
     marginBottom: 3,
   },
   todayRow: { flexDirection: 'row', alignItems: 'center' },
@@ -1445,7 +1582,7 @@ const styles = StyleSheet.create({
     fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 30, letterSpacing: 1,
   },
-  metaText: { color: '#9899AB', fontSize: 11, letterSpacing: 0.5, marginTop: 2 },
+  metaText: { color: '#A1A2B4', fontSize: 11, letterSpacing: 0.5, marginTop: 2 },
 
   periodRow: {
     flexDirection: 'row',
@@ -1475,13 +1612,13 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     zIndex: 1,
   },
-  periodText: { color: '#8D8EA0', fontSize: 9.5, letterSpacing: 1.5, fontWeight: '800' },
+  periodText: { color: '#A1A2B4', fontSize: 9.5, letterSpacing: 1.5, fontWeight: '800' },
 
   todayMoon: {
     flexDirection: 'row', alignItems: 'center',
     marginTop: 15,
   },
-  todayMoonText: { color: '#9293A6', fontSize: 10.5, letterSpacing: 0.3, marginTop: 1 },
+  todayMoonText: { color: '#A1A2B5', fontSize: 10.5, letterSpacing: 0.3, marginTop: 1 },
 
   zodiacRow: { paddingRight: 12, paddingVertical: 4 },
   zodiacChip: {
@@ -1498,10 +1635,10 @@ const styles = StyleSheet.create({
   zElement: { fontSize: 9, letterSpacing: 1, fontWeight: '600', marginTop: 2 },
 
   footnote: {
-    width: '100%', color: '#747587', fontSize: 10.5, textAlign: 'center',
+    width: '100%', color: '#A1A2B4', fontSize: 10.5, textAlign: 'center',
     marginTop: 7, paddingHorizontal: 12, fontStyle: 'italic', lineHeight: 16,
   },
-  cardLabel: { color: '#9188A9', fontSize: 8, letterSpacing: 1.8, fontWeight: '800' },
+  cardLabel: { color: '#A39ABB', fontSize: 8, letterSpacing: 1.8, fontWeight: '800' },
   tarotCard: { padding: 18 },
   tarotHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   tarotRefreshBtn: {
@@ -1514,10 +1651,26 @@ const styles = StyleSheet.create({
     fontSize: 18, lineHeight: 27,
     textAlign: 'center', marginTop: 12, marginBottom: 10,
   },
-  tarotDesc: {
-    color: '#9293A6', fontSize: 11.5, lineHeight: 18,
-    fontStyle: 'italic', textAlign: 'center', marginBottom: 15,
+  tarotMeaningBody: {
+    color: '#B9B8C9', fontSize: 13, lineHeight: 20.5,
+    textAlign: 'center', marginBottom: 16,
   },
+  imageryToggle: {
+    alignSelf: 'stretch', minHeight: 52,
+    paddingHorizontal: 13, paddingVertical: 9,
+    borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    marginTop: 10,
+    flexDirection: 'row', alignItems: 'center',
+  },
+  imageryToggleOpen: { borderColor: 'rgba(179,155,224,0.5)' },
+  imageryBody: { paddingTop: 14, paddingHorizontal: 4, paddingBottom: 2 },
+  imageryLabel: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 6 },
+  imageryKeywords: {
+    color: '#D6D2E0', fontFamily: 'CormorantGaramond_500Medium',
+    fontSize: 15.5, lineHeight: 22, marginBottom: 16,
+  },
+  imageryText: { color: '#A3A4B8', fontSize: 12.5, lineHeight: 20, marginBottom: 11 },
   spreadBtnRow: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 2 },
   spreadBtn: {
     flex: 1, minHeight: 58,
@@ -1529,7 +1682,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   spreadBtnText: { color: '#ffffffdd', fontSize: 15, fontWeight: '700', letterSpacing: 0.4 },
-  spreadBtnSub: { color: '#ffffff66', fontSize: 10, fontWeight: '600', marginTop: 2, letterSpacing: 0.4 },
+  spreadBtnSub: { color: '#ffffff8C', fontSize: 10, fontWeight: '600', marginTop: 2, letterSpacing: 0.4 },
   spreadGrid: {
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center',
     columnGap: 8, rowGap: 14, marginTop: 14,

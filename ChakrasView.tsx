@@ -26,6 +26,7 @@ import {
   EditorialHeader,
   EditorialSection,
   StatusStrip,
+  DECORATIVE_SVG_PROPS,
 } from './AmbientUI';
 import type { Chakra, Dosha } from './lib/content';
 
@@ -144,9 +145,7 @@ function ChakraSigil({ chakra, size = 16 }: { chakra: Chakra; size?: number }) {
       height={size}
       viewBox="0 0 24 24"
       pointerEvents="none"
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      {...DECORATIVE_SVG_PROPS}
     >
       {mark}
     </Svg>
@@ -264,7 +263,7 @@ export default function ChakrasView({
         />
 
         <View style={styles.body}>
-          <AmbientSurface accent={bandColor} showOrb={false} style={styles.toneConsole}>
+          <AmbientSurface accent={bandColor} style={styles.toneConsole}>
             <View style={styles.consoleTopRow}>
               <Text style={styles.consoleEyebrow}>CURRENT TONE</Text>
               <StatusStrip
@@ -323,7 +322,7 @@ export default function ChakrasView({
             accent={bandColor}
           />
 
-          <AmbientSurface accent={bandColor} quiet showOrb={false} style={styles.spectrumSurface}>
+          <AmbientSurface accent={bandColor} quiet style={styles.spectrumSurface}>
             <View style={styles.spectrumLine} pointerEvents="none" />
             {selectedChakra ? (
               <Animated.View
@@ -404,7 +403,6 @@ export default function ChakrasView({
           {selectedChakra ? (
             <AmbientSurface
               accent={selectedChakra.color}
-              showOrb={false}
               style={[styles.readingCard, { borderColor: selectedChakra.color + '55' }]}
             >
               <Text
@@ -514,7 +512,6 @@ export default function ChakrasView({
                   <AmbientSurface
                     accent={dosha.color}
                     quiet
-                    showOrb={false}
                     style={[
                       styles.doshaCard,
                       active && { borderColor: dosha.color + '88' },
@@ -727,7 +724,7 @@ const styles = StyleSheet.create({
   spectrumNameRow: { flexDirection: 'row', alignItems: 'center' },
   spectrumIndex: { fontSize: 8, fontWeight: '900', letterSpacing: 1.2, marginRight: 8 },
   spectrumName: { color: '#F8F6FC', fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  spectrumMeta: { color: '#9997AA', fontSize: 10.5, marginTop: 4 },
+  spectrumMeta: { color: '#A3A1B4', fontSize: 10.5, marginTop: 4 },
   tunedPill: {
     marginLeft: 8,
     borderWidth: 1,
@@ -742,7 +739,7 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 19,
   },
-  hzUnit: { color: '#777586', fontSize: 7, fontWeight: '800', letterSpacing: 1.2 },
+  hzUnit: { color: '#A4A2B3', fontSize: 7, fontWeight: '800', letterSpacing: 1.2 },
 
   readingCard: { marginTop: 14, padding: 19 },
   symbolWatermark: {
@@ -791,7 +788,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     marginTop: 18,
   },
-  microLabel: { color: '#777586', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.5 },
+  microLabel: { color: '#A4A2B3', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.5 },
   affirmation: {
     fontFamily: 'CormorantGaramond_500Medium_Italic',
     fontSize: 23,
@@ -820,7 +817,7 @@ const styles = StyleSheet.create({
   },
   correspondenceCell: { flex: 1 },
   correspondenceValue: { fontSize: 10.5, lineHeight: 15, fontWeight: '600', marginTop: 4 },
-  contextNote: { color: '#777586', fontSize: 9, lineHeight: 14, marginTop: 17 },
+  contextNote: { color: '#A4A2B3', fontSize: 9, lineHeight: 14, marginTop: 17 },
 
   exploreDivider: {
     width: 1,
@@ -862,7 +859,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8,9,25,0.31)',
   },
   doshaHzValue: { fontSize: 14, fontWeight: '800', letterSpacing: 0.3 },
-  doshaHzUnit: { color: '#777586', fontSize: 6.5, fontWeight: '900', letterSpacing: 1.2 },
+  doshaHzUnit: { color: '#A4A2B3', fontSize: 6.5, fontWeight: '900', letterSpacing: 1.2 },
   qualities: { color: '#A4A2B2', fontSize: 10.5, letterSpacing: 0.5, marginTop: 13 },
   doshaDescription: { color: '#C0BECA', fontSize: 11, lineHeight: 17, marginTop: 7 },
   balanceRow: {
@@ -875,11 +872,11 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     gap: 10,
   },
-  balanceLabel: { color: '#777586', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.3 },
+  balanceLabel: { color: '#A4A2B3', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.3 },
   balanceTechnique: { fontSize: 10.5, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
   activeDoshaRule: { height: 2, borderRadius: 1, marginTop: 13 },
   footerNote: {
-    color: '#6F6D7D',
+    color: '#A4A2B3',
     fontSize: 9.5,
     lineHeight: 15,
     textAlign: 'center',

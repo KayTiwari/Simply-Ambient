@@ -169,8 +169,12 @@ export default function OnboardingView({
   // Some Android gesture-nav setups (Samsung with the hint bar hidden) report
   // a zero bottom inset while the gesture area still overlays the window, so
   // give the last element a generous floor instead of trusting the inset.
+  // The steps scroll inside a window that starts just under the progress
+  // dock. The dock is inset from the screen edges, so with a full-height
+  // scroll area a heading on its way up showed above it and on both sides.
+  const scrollWindowTop = insets.top + 11 + 52 + 6;
   const scrollInsets = {
-    paddingTop: insets.top + 82,
+    paddingTop: insets.top + 82 - scrollWindowTop,
     paddingBottom: Math.max(insets.bottom, 24) + 72,
   };
 
@@ -180,7 +184,7 @@ export default function OnboardingView({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardLayer}
       >
-        <View style={styles.animatedLayer}>
+        <View style={[styles.animatedLayer, { marginTop: scrollWindowTop }]}>
           {step === 0 && (
             <ScrollView
               contentContainerStyle={[styles.scroll, scrollInsets]}
@@ -196,9 +200,14 @@ export default function OnboardingView({
               <View style={styles.pageBody}>
                 <AmbientSurface accent={accent} style={styles.welcomeCard}>
                   <View style={styles.welcomeOrbit} pointerEvents="none">
-                    <View style={[styles.welcomeOrbitMiddle, { borderColor: accent + '3D' }]} />
-                    <View style={[styles.welcomeOrbitInner, { borderColor: accent + '70' }]} />
-                    <View style={[styles.welcomeCore, { backgroundColor: accent }]} />
+                    {/* Nested so the rings share one center. As siblings they
+                        stacked in a column and the core dot landed on the
+                        headline below. */}
+                    <View style={[styles.welcomeOrbitMiddle, { borderColor: accent + '3D' }]}>
+                      <View style={[styles.welcomeOrbitInner, { borderColor: accent + '70' }]}>
+                        <View style={[styles.welcomeCore, { backgroundColor: accent }]} />
+                      </View>
+                    </View>
                   </View>
                   <Text style={[styles.welcomeEyebrow, { color: accent }]}>A SPACE TO RETURN TO</Text>
                   <Text style={styles.welcomeStatement}>
@@ -476,7 +485,18 @@ export default function OnboardingView({
                 </Text>
 
                 <PrimaryAction label="CONTINUE" accent={accent} onPress={goNext} />
-                <SecondaryAction label="Skip" onPress={goNext} />
+                <SecondaryAction
+                  label="Skip"
+                  onPress={() => {
+                    // Skip means nothing from this step is kept, including a
+                    // name that was typed and then reconsidered.
+                    setName('');
+                    setBirthMonth(-1);
+                    setBirthDay(0);
+                    setBirthYear(0);
+                    goNext();
+                  }}
+                />
               </View>
             </ScrollView>
           )}
@@ -761,7 +781,7 @@ function RecRow({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: 'transparent' },
   keyboardLayer: { flex: 1 },
-  animatedLayer: { flex: 1 },
+  animatedLayer: { flex: 1, overflow: 'hidden' },
   scroll: { flexGrow: 1 },
   pageBody: { paddingHorizontal: 20 },
 
@@ -773,13 +793,15 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.10)',
-    backgroundColor: 'rgba(11,12,30,0.54)',
+    // Opaque so headings scrolling underneath do not read through the step
+    // label. Even a few percent of show-through ghosts the large white type.
+    backgroundColor: '#0D0E22',
     paddingHorizontal: 13,
     paddingVertical: 10,
   },
   progressMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   progressLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 1.8 },
-  progressCount: { color: '#92909F', fontSize: 8, fontWeight: '800', letterSpacing: 1.2 },
+  progressCount: { color: '#A4A2B1', fontSize: 8, fontWeight: '800', letterSpacing: 1.2 },
   progressRail: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 9 },
   progressSegment: {
     flex: 1,
@@ -876,7 +898,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     marginTop: 5,
   },
-  secondaryButtonText: { color: '#9B99A8', fontSize: 11, letterSpacing: 0.7 },
+  secondaryButtonText: { color: '#A4A2B1', fontSize: 11, letterSpacing: 0.7 },
 
   safetyCard: { paddingHorizontal: 18, paddingVertical: 3 },
   safetySection: {
@@ -891,7 +913,7 @@ const styles = StyleSheet.create({
   safetyBody: { color: '#BCB9C7', fontSize: 11.5, lineHeight: 18 },
   acknowledgement: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 18, paddingHorizontal: 8 },
   ackRule: { width: 2, height: 34, borderRadius: 1, marginRight: 11, opacity: 0.65 },
-  safetyAck: { color: '#8E8C9B', fontSize: 10, fontStyle: 'italic', lineHeight: 16, flex: 1 },
+  safetyAck: { color: '#A4A2B1', fontSize: 10, fontStyle: 'italic', lineHeight: 16, flex: 1 },
 
   intentGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   intentTouch: { flexGrow: 1, flexBasis: '46%', borderRadius: 24 },
@@ -941,7 +963,7 @@ const styles = StyleSheet.create({
   formCard: { padding: 18, marginTop: 12 },
   formEyebrow: { fontSize: 8.5, fontWeight: '900', letterSpacing: 2, marginBottom: 20 },
   fieldLabel: { color: '#B0AEBB', fontSize: 8.5, letterSpacing: 1.7, fontWeight: '800' },
-  fieldHint: { color: '#7F7D8D', fontSize: 10, fontStyle: 'italic', marginTop: 5, marginBottom: 9 },
+  fieldHint: { color: '#A4A2B2', fontSize: 10, fontStyle: 'italic', marginTop: 5, marginBottom: 9 },
   fieldInput: {
     color: '#F9F7FC',
     fontSize: 15,
@@ -960,7 +982,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   optionalPill: {
-    color: '#777585',
+    color: '#A4A2B2',
     fontSize: 7,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -986,7 +1008,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   profileFootnote: {
-    color: '#817F8E',
+    color: '#A4A2B1',
     fontSize: 10,
     lineHeight: 15,
     textAlign: 'center',
@@ -1011,7 +1033,7 @@ const styles = StyleSheet.create({
   recTopRow: { flexDirection: 'row', alignItems: 'center' },
   recIndex: { fontSize: 8, fontWeight: '900', letterSpacing: 1.3, marginRight: 8 },
   recLabel: { fontSize: 8, letterSpacing: 1.7, fontWeight: '900', flex: 1 },
-  recWhere: { color: '#797786', fontSize: 9, fontStyle: 'italic' },
+  recWhere: { color: '#A4A2B1', fontSize: 9, fontStyle: 'italic' },
   recTitle: {
     color: '#FAF8FF',
     fontFamily: 'CormorantGaramond_500Medium',
@@ -1020,7 +1042,7 @@ const styles = StyleSheet.create({
     marginTop: 11,
   },
   recReason: { color: '#AAA8B6', fontSize: 10.5, lineHeight: 16, marginTop: 3 },
-  outro: { color: '#838190', fontSize: 10.5, lineHeight: 16, textAlign: 'center', marginTop: 17, paddingHorizontal: 14 },
+  outro: { color: '#A4A2B1', fontSize: 10.5, lineHeight: 16, textAlign: 'center', marginTop: 17, paddingHorizontal: 14 },
   fallbackCard: { minHeight: 260, padding: 22, alignItems: 'center', justifyContent: 'center' },
   fallbackGlyph: { fontSize: 45, marginBottom: 13 },
   fallbackTitle: {

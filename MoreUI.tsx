@@ -11,8 +11,8 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { AmbientVeil } from './AmbientUI';
+import { CLEAR_BORDER, CLEAR_FILL } from './Panels';
 
 // One background system for every screen: the More section rides the same
 // veil the main tabs use, so the aurora, the interference field, the corner
@@ -46,34 +46,7 @@ export function GlowCard({
   quiet?: boolean;
 }) {
   return (
-    <View
-      style={[
-        styles.glowCard,
-        quiet && styles.glowCardQuiet,
-        { borderColor: accent + (quiet ? '24' : '48'), shadowColor: accent },
-        style,
-      ]}
-    >
-      <LinearGradient
-        colors={
-          quiet
-            ? ['rgba(31,32,57,0.88)', accent + '0B', 'rgba(16,17,36,0.94)']
-            : [accent + '29', 'rgba(35,36,63,0.96)', 'rgba(15,16,35,0.98)']
-        }
-        locations={[0, 0.5, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-      <View style={[styles.cardAura, { backgroundColor: accent + '18' }]} pointerEvents="none" />
-      <LinearGradient
-        colors={['rgba(255,255,255,0.22)', 'transparent']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.cardHighlight}
-        pointerEvents="none"
-      />
+    <View style={[styles.glowCard, !quiet && { borderColor: accent + '3D' }, style]}>
       {children}
     </View>
   );
@@ -91,11 +64,7 @@ export function EmptyStateCard({
   hint?: string;
 }) {
   return (
-    <View style={[styles.emptyCard, { borderColor: accent + '2E' }]}>
-      <LinearGradient
-        colors={[accent + '18', 'rgba(24,25,49,0.92)', 'rgba(14,15,33,0.96)']}
-        style={StyleSheet.absoluteFill}
-      />
+    <View style={styles.emptyCard}>
       <View style={[styles.emptyGlyphWrap, { borderColor: accent + '44', backgroundColor: accent + '14' }]}>
         <Text style={[styles.emptyGlyph, { color: accent }]}>{glyph}</Text>
       </View>
@@ -199,25 +168,18 @@ const styles = StyleSheet.create({
   glowCard: {
     borderRadius: 26,
     borderWidth: 1,
-    backgroundColor: '#18192F',
+    borderColor: CLEAR_BORDER,
+    backgroundColor: CLEAR_FILL,
     overflow: 'hidden',
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 5,
   },
-  glowCardQuiet: { shadowOpacity: 0.08, shadowRadius: 14 },
-  cardAura: {
-    position: 'absolute', width: 150, height: 150, borderRadius: 75,
-    right: -62, top: -82,
-  },
-  cardHighlight: { position: 'absolute', top: 0, left: 22, right: 22, height: 1 },
 
   emptyCard: {
     alignItems: 'center',
     paddingVertical: 30, paddingHorizontal: 24,
     borderRadius: 26,
     borderWidth: 1,
+    borderColor: CLEAR_BORDER,
+    backgroundColor: CLEAR_FILL,
     overflow: 'hidden',
   },
   emptyGlyphWrap: {
@@ -273,6 +235,6 @@ const styles = StyleSheet.create({
     color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
     fontSize: 25, lineHeight: 29, letterSpacing: 0.3,
   },
-  sectionSubtitle: { color: '#9293A8', fontSize: 11.5, lineHeight: 17, marginTop: 2 },
+  sectionSubtitle: { color: '#A0A1B6', fontSize: 11.5, lineHeight: 17, marginTop: 2 },
   sectionChildren: { marginTop: 13 },
 });
