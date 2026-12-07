@@ -49,10 +49,14 @@ type Props = {
   bandColor: string;
   requestedTechniqueId?: string | null;
   onRequestedTechniqueHandled?: () => void;
+  // False while another tab is showing. The view stays mounted when hidden,
+  // so a running session has to be told to stop.
+  active?: boolean;
 };
 
 export default function BreathworkView({
   toneIsPlaying, beatHz, bandName, bandColor, requestedTechniqueId = null, onRequestedTechniqueHandled,
+  active = true,
 }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   // A deep link or quick action can open straight into a technique.
@@ -85,7 +89,14 @@ export default function BreathworkView({
       ) : null}
 
       {technique ? (
-        <BreathSession technique={technique} onBack={() => setActiveId(null)} />
+        <BreathSession
+          // Keyed so a deep link to another technique starts from that
+          // technique's own defaults instead of inheriting a running session.
+          key={technique.id}
+          technique={technique}
+          active={active}
+          onBack={() => setActiveId(null)}
+        />
       ) : (
         <TechniqueList
           accent={accent}
@@ -399,9 +410,21 @@ function phaseTick() {
   Haptics.selectionAsync().catch(() => {});
 }
 
-function BreathSession({ technique, onBack }: { technique: Technique; onBack: () => void }) {
+// A session ended by hand still counts toward the practice calendar once it
+// has run this long. Endless is the default length for most techniques, so
+// without this most breath practice would never be logged.
+const BREATH_PRACTICE_MIN_MS = 60 * 1000;
+
+function BreathSession({
+  technique, active, onBack,
+}: { technique: Technique; active: boolean; onBack: () => void }) {
   const insets = useSafeAreaInsets();
   const [playing, setPlaying] = useState(false);
+  // Leaving the Breathe tab ends the session. Otherwise the phase timer,
+  // haptic ticks, and cues would keep running behind another tab.
+  useEffect(() => {
+    if (!active) setPlaying(false);
+  }, [active]);
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(technique.phases[0].seconds);
   const [cycle, setCycle] = useState(0);
@@ -493,6 +516,9 @@ function BreathSession({ technique, onBack }: { technique: Technique; onBack: ()
           try { player?.release(); } catch {}
           try { (player as any)?.remove?.(); } catch {}
         });
+        // Let sessions run silently instead of leaving Begin disabled on
+        // "PREPARING AUDIO" forever. playCue skips a missing player.
+        if (!cancelled) setCuesReady(true);
       }
     })();
     return () => { cancelled = true; };
@@ -605,6 +631,7 @@ function BreathSession({ technique, onBack }: { technique: Technique; onBack: ()
     let currentAnim: Animated.CompositeAnimation | null = null;
     let cyc = 0;
     let started = false;
+    const startedAt = Date.now();
 
     const finishSession = () => {
       setPlaying(false);
@@ -687,6 +714,11 @@ function BreathSession({ technique, onBack }: { technique: Technique; onBack: ()
       if (timeoutId) clearTimeout(timeoutId);
       if (intervalId) clearInterval(intervalId);
       if (currentAnim) currentAnim.stop();
+      // Logging is once per day per kind, so a counted session that already
+      // logged in finishSession is unaffected.
+      if (Date.now() - startedAt >= BREATH_PRACTICE_MIN_MS) {
+        logPractice('breath').catch(() => {});
+      }
     };
   }, [playing, technique, breath]);
 
@@ -741,14 +773,22 @@ function BreathSession({ technique, onBack }: { technique: Technique; onBack: ()
       <Text style={[styles.sessionEyebrow, { color: technique.color }]}>GUIDED PRACTICE</Text>
       <Text accessibilityRole="header" style={styles.sessionName}>{technique.name}</Text>
       <Text style={[styles.sessionBlurb, { color: technique.color }]}>{technique.blurb}</Text>
-      <View style={styles.sessionStatus} accessibilityLiveRegion="polite">
-        <StatusStrip
-          accent={technique.color}
-          label={phaseLabel.toUpperCase()}
-          detail={playing ? `${secondsLeft}s · cycle ${cycle}` : targetLabel}
-          active={playing || complete}
-          pulse={playing}
-        />
+      <View style={styles.sessionStatus}>
+        {/* Screen readers hear this line, which changes once per phase. The
+            strip below ticks every second, and as a live region it had the
+            reader counting the whole session aloud over the breath cues. */}
+        <Text style={styles.sessionStatusSpoken} accessibilityLiveRegion="polite">
+          {playing ? `${phaseLabel}, cycle ${cycle}` : `${phaseLabel}. ${targetLabel}`}
+        </Text>
+        <View aria-hidden>
+          <StatusStrip
+            accent={technique.color}
+            label={phaseLabel.toUpperCase()}
+            detail={playing ? `${secondsLeft}s · cycle ${cycle}` : targetLabel}
+            active={playing || complete}
+            pulse={playing}
+          />
+        </View>
       </View>
       {activating ? (
         <View style={[styles.activatingNotice, { borderColor: technique.color + '45' }]}>
@@ -1065,7 +1105,7 @@ function LotusMandalaSvg({
         Array.from({ length: count / 2 }).map((_, i) => {
           const angle = (360 / (count / 2)) * i + 360 / count;
           return (
-            <G key={`ray-${i}`} origin={`${center}, ${center}`} rotation={angle}>
+            <G key={`ray-${i}`} transform={`rotate(${angle} ${center} ${center})`}>
               <Line
                 x1={center}
                 y1={center - ringR * 0.54}
@@ -1083,7 +1123,7 @@ function LotusMandalaSvg({
       {Array.from({ length: count }).map((_, i) => {
         const angle = (360 / count) * i;
         return (
-          <G key={`petal-${i}`} origin={`${center}, ${center}`} rotation={angle}>
+          <G key={`petal-${i}`} transform={`rotate(${angle} ${center} ${center})`}>
             <Ellipse
               cx={center}
               cy={petalCy}
@@ -1103,7 +1143,7 @@ function LotusMandalaSvg({
         Array.from({ length: count }).map((_, i) => {
           const angle = (360 / count) * i + 180 / count;
           return (
-            <G key={`woven-petal-${i}`} origin={`${center}, ${center}`} rotation={angle}>
+            <G key={`woven-petal-${i}`} transform={`rotate(${angle} ${center} ${center})`}>
               <Ellipse
                 cx={center}
                 cy={center - size * config.offsetRatio * 0.72}
@@ -1334,7 +1374,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.075)',
     marginTop: 14, paddingTop: 11, gap: 12,
   },
-  cardCadence: { color: '#8E8C9D', fontSize: 8.5, lineHeight: 13, letterSpacing: 0.5, flex: 1 },
+  cardCadence: { color: '#A4A2B3', fontSize: 8.5, lineHeight: 13, letterSpacing: 0.5, flex: 1 },
   cardMudra: {
     fontSize: 8.5, letterSpacing: 1.3,
     fontWeight: '800', textTransform: 'uppercase', textAlign: 'right',
@@ -1358,7 +1398,7 @@ const styles = StyleSheet.create({
   malaCountText: {
     fontFamily: 'CormorantGaramond_500Medium', fontSize: 27, lineHeight: 31,
   },
-  malaTargetText: { color: '#8F8D9B', fontSize: 10, marginLeft: 3 },
+  malaTargetText: { color: '#A5A3B1', fontSize: 10, marginLeft: 3 },
   malaIntro: { color: '#A8A5B5', fontSize: 11.5, lineHeight: 17, marginTop: 11, maxWidth: 280 },
   malaBar: {
     height: 3, marginTop: 15,
@@ -1384,14 +1424,14 @@ const styles = StyleSheet.create({
     marginTop: 14, paddingTop: 12, gap: 8,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
-  malaHapticLabel: { color: '#838191', fontSize: 8.5, letterSpacing: 1.9, fontWeight: '800' },
+  malaHapticLabel: { color: '#A4A2B2', fontSize: 8.5, letterSpacing: 1.9, fontWeight: '800' },
   malaHapticPills: { flexDirection: 'row', gap: 6 },
   malaHapticPill: {
     minHeight: 30, paddingHorizontal: 11, justifyContent: 'center',
     borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)',
     backgroundColor: 'rgba(255,255,255,0.03)',
   },
-  malaHapticText: { color: '#9B98A8', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  malaHapticText: { color: '#A5A2B2', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
 
   // Guided session. A slim setup rail feeding one dominant visual chamber.
   sessionWrap: { paddingHorizontal: 20 },
@@ -1409,6 +1449,7 @@ const styles = StyleSheet.create({
   sessionBlurb: { fontSize: 11, marginTop: 3, letterSpacing: 1.6, fontWeight: '700' },
 
   sessionStatus: { marginTop: 14 },
+  sessionStatusSpoken: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0.01 },
   activatingNotice: {
     width: '100%', marginTop: 9, paddingHorizontal: 12, paddingVertical: 9,
     borderRadius: 13, borderWidth: 1, backgroundColor: 'rgba(8,9,25,0.30)',
@@ -1420,7 +1461,7 @@ const styles = StyleSheet.create({
   controlHeadingRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10,
   },
-  controlEyebrow: { color: '#8E8B9A', fontSize: 8, fontWeight: '800', letterSpacing: 1.9 },
+  controlEyebrow: { color: '#A5A2B1', fontSize: 8, fontWeight: '800', letterSpacing: 1.9 },
   controlValue: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
 
   visualToggle: {
@@ -1437,7 +1478,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'transparent',
     alignItems: 'center', justifyContent: 'center',
   },
-  toggleText: { color: '#9996A7', fontSize: 10, letterSpacing: 1.1, fontWeight: '700' },
+  toggleText: { color: '#A4A1B2', fontSize: 10, letterSpacing: 1.1, fontWeight: '700' },
 
   lengthRow: {
     flexDirection: 'row', flexWrap: 'wrap',
@@ -1448,7 +1489,7 @@ const styles = StyleSheet.create({
     borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.075)',
     backgroundColor: 'rgba(255,255,255,0.025)',
   },
-  lengthText: { color: '#9693A3', fontSize: 9.5, fontWeight: '700', letterSpacing: 0.4 },
+  lengthText: { color: '#A5A2B2', fontSize: 9.5, fontWeight: '700', letterSpacing: 0.4 },
   audioCueControl: {
     minHeight: 68,
     marginTop: 10,
@@ -1463,9 +1504,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   audioCueCopy: { flex: 1, minWidth: 0 },
-  audioCueEyebrow: { color: '#8F8C9B', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.65 },
+  audioCueEyebrow: { color: '#A5A2B1', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.65 },
   audioCueTitle: { color: '#F5F2FA', fontSize: 13, fontWeight: '700', marginTop: 3 },
-  audioCueDetail: { color: '#918E9E', fontSize: 9.5, lineHeight: 14, marginTop: 2 },
+  audioCueDetail: { color: '#A5A2B2', fontSize: 9.5, lineHeight: 14, marginTop: 2 },
   audioCueState: {
     minWidth: 44,
     minHeight: 32,
@@ -1476,7 +1517,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  audioCueStateText: { color: '#9996A6', fontSize: 8.5, fontWeight: '900', letterSpacing: 1.3 },
+  audioCueStateText: { color: '#A5A2B2', fontSize: 8.5, fontWeight: '900', letterSpacing: 1.3 },
   audioCueStateTextOn: { color: '#0B0B1F' },
 
   breathChamber: { width: '100%', marginTop: 13, paddingTop: 18, paddingBottom: 16 },
@@ -1485,7 +1526,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   chamberEyebrow: { fontSize: 8.5, fontWeight: '800', letterSpacing: 2.1 },
-  chamberInstruction: { color: '#9996A6', fontSize: 10.5, marginTop: 4 },
+  chamberInstruction: { color: '#A5A2B2', fontSize: 10.5, marginTop: 4 },
   chamberLiveDot: {
     width: 30, height: 30, borderRadius: 15, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
@@ -1562,7 +1603,7 @@ const styles = StyleSheet.create({
     letterSpacing: 2.5, textTransform: 'uppercase',
   },
   phaseCount: { color: '#FFFDFE', fontSize: 42, fontWeight: '200', marginTop: 1 },
-  cycleText: { color: '#858292', fontSize: 9, letterSpacing: 1.8, marginTop: 3, textTransform: 'uppercase' },
+  cycleText: { color: '#A5A2B2', fontSize: 9, letterSpacing: 1.8, marginTop: 3, textTransform: 'uppercase' },
 
   phasePath: {
     flexDirection: 'row', paddingHorizontal: 16, gap: 5,
@@ -1570,8 +1611,8 @@ const styles = StyleSheet.create({
   },
   phasePathItem: { flex: 1 },
   phasePathRule: { height: 2, borderRadius: 1, marginBottom: 7 },
-  phasePathName: { color: '#8C8999', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' },
-  phasePathTime: { color: '#6F6D7D', fontSize: 8.5, marginTop: 2 },
+  phasePathName: { color: '#A5A2B2', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' },
+  phasePathTime: { color: '#A4A2B2', fontSize: 8.5, marginTop: 2 },
 
   playBtn: {
     minHeight: 54,

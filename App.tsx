@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AccessibilityInfo,
@@ -25,6 +25,8 @@ import Svg, { Circle as SvgCircle, Path as SvgPath } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
+import { ClearPanel, HairlinePlate } from './Panels';
+import { HzRipples } from './HzRipples';
 import {
   createAudioPlayer,
   setAudioModeAsync,
@@ -156,8 +158,8 @@ import {
   type PinnableMorePageId,
 } from './moreNavigation';
 import {
-  AmbientSurface,
   AmbientVeil,
+  Disclosure,
   EdgeFadeCarousel,
   EditorialHeader,
   EditorialSection,
@@ -334,6 +336,7 @@ import {
 import {
   loadPracticeLog,
   recordPractice,
+  forgetPractice,
   type PracticeKind,
   type PracticeLog,
 } from './lib/practiceLog';
@@ -451,6 +454,11 @@ export async function recordActivity() {
 // sessions, mood check-ins, and gratitude entries, one flag per local day.
 export function logPractice(kind: PracticeKind, date: Date = new Date()): Promise<void> {
   return recordPractice(AsyncStorage, kind, date);
+}
+
+// Undoes logPractice when the entry behind it is deleted.
+export function unlogPractice(kind: PracticeKind, date: Date): Promise<void> {
+  return forgetPractice(AsyncStorage, kind, date);
 }
 
 export function getPracticeLog(): Promise<PracticeLog> {
@@ -1117,6 +1125,9 @@ class WebToneEngine {
   private left: OscillatorNode | null = null;
   private right: OscillatorNode | null = null;
   private volume = 1;
+  // Bumped by stop(), so a play still waiting on the browser to resume audio
+  // can tell it was cancelled and must not start sounding behind a stopped UI.
+  private stopSeq = 0;
 
   setVolume(volume: number) {
     this.volume = clamp01(volume);
@@ -1142,7 +1153,11 @@ class WebToneEngine {
     }
     const ctx = this.ctx;
     // Browsers start the context suspended until a user gesture resumes it.
-    if (ctx.state === 'suspended') await ctx.resume();
+    if (ctx.state === 'suspended') {
+      const seq = this.stopSeq;
+      await ctx.resume();
+      if (seq !== this.stopSeq) return;
+    }
 
     if (this.left && this.right) {
       // Already running: glide to the new frequencies instead of restarting.
@@ -1201,6 +1216,7 @@ class WebToneEngine {
   }
 
   stop() {
+    this.stopSeq += 1;
     const ctx = this.ctx;
     const master = this.master;
     const left = this.left;
@@ -1254,6 +1270,12 @@ class WebSoundscapeEngine {
   private media: any = null;
   private mediaSource: string | null = null;
   private mediaTimers = new Set<ReturnType<typeof setInterval>>();
+  // The level ramp on the current recording. Kept apart from the fades of
+  // released recordings so a volume change cancels only this one.
+  private mediaRamp: { interval: ReturnType<typeof setInterval>; onDone?: () => void } | null = null;
+  // Same guard as the tone engine: stop() cancels a start that is waiting on
+  // the browser to resume audio.
+  private stopSeq = 0;
 
   async play(kind: SoundscapeKey, volume: number, speed: FanSpeed = DEFAULT_FAN_SPEED) {
     this.kind = kind;
@@ -1267,7 +1289,7 @@ class WebSoundscapeEngine {
       const target = effectiveSoundscapeVolume(kind, this.volume);
       if (this.media && this.mediaSource === src) {
         // Resuming the same recording: no crossfade partner, just level.
-        this.rampMedia(this.media, target, 120);
+        this.rampMedia(this.media, target, 120, undefined, true);
         await this.media.play();
         return;
       }
@@ -1281,7 +1303,7 @@ class WebSoundscapeEngine {
       media.load?.();
       await media.play();
       if (this.media !== media) return; // superseded while loading
-      this.rampMedia(media, target, SOUNDSCAPE_CROSSFADE_MS);
+      this.rampMedia(media, target, SOUNDSCAPE_CROSSFADE_MS, undefined, true);
       return;
     }
 
@@ -1292,7 +1314,11 @@ class WebSoundscapeEngine {
       this.ctx = new AC();
     }
     const ctx = this.ctx;
-    if (ctx.state === 'suspended') await ctx.resume();
+    if (ctx.state === 'suspended') {
+      const seq = this.stopSeq;
+      await ctx.resume();
+      if (seq !== this.stopSeq) return;
+    }
     if (this.syntheticStopTimer) {
       clearTimeout(this.syntheticStopTimer);
       this.syntheticStopTimer = null;
@@ -1347,7 +1373,10 @@ class WebSoundscapeEngine {
   setVolume(volume: number) {
     this.volume = clamp01(volume);
     if (this.media) {
-      this.clearMediaTimers();
+      // Only the current recording's ramp stops. Clearing every timer here
+      // used to cancel the fade-out of a recording that had just been
+      // swapped away, leaving it looping with nothing able to stop it.
+      this.cancelMediaRamp();
       this.media.volume = effectiveSoundscapeVolume(this.kind, this.volume);
       return;
     }
@@ -1357,7 +1386,7 @@ class WebSoundscapeEngine {
   fadeOut(durationMs: number): Promise<void> {
     if (this.media) {
       const media = this.media;
-      return new Promise(resolve => this.rampMedia(media, 0, durationMs, resolve));
+      return new Promise(resolve => this.rampMedia(media, 0, durationMs, resolve, true));
     }
     if (!this.ctx || !this.gain) return Promise.resolve();
     this.rampGain(0, durationMs);
@@ -1365,6 +1394,7 @@ class WebSoundscapeEngine {
   }
 
   stop() {
+    this.stopSeq += 1;
     this.releaseMedia(80);
     this.fadeSyntheticOut(80);
   }
@@ -1380,7 +1410,10 @@ class WebSoundscapeEngine {
   }
 
   // HTMLAudio has no gain ramp, so volume is stepped on a short interval.
-  private rampMedia(media: any, target: number, ms: number, onDone?: () => void) {
+  // `current` marks a ramp on the recording now playing; it replaces any
+  // earlier one and can be cancelled by a volume change or a scene swap.
+  private rampMedia(media: any, target: number, ms: number, onDone?: () => void, current = false) {
+    if (current) this.cancelMediaRamp();
     const start = typeof media.volume === 'number' ? media.volume : 1;
     const steps = Math.max(1, Math.round(ms / 40));
     let i = 0;
@@ -1390,15 +1423,23 @@ class WebSoundscapeEngine {
       if (i >= steps) {
         clearInterval(interval);
         this.mediaTimers.delete(interval);
+        if (this.mediaRamp?.interval === interval) this.mediaRamp = null;
         onDone?.();
       }
     }, ms / steps);
     this.mediaTimers.add(interval);
+    if (current) this.mediaRamp = { interval, onDone };
   }
 
-  private clearMediaTimers() {
-    this.mediaTimers.forEach(clearInterval);
-    this.mediaTimers.clear();
+  // Stops the current recording's ramp where it is. Its completion callback
+  // still runs, so a sleep fade waiting on it can finish instead of hanging.
+  private cancelMediaRamp() {
+    const ramp = this.mediaRamp;
+    if (!ramp) return;
+    this.mediaRamp = null;
+    clearInterval(ramp.interval);
+    this.mediaTimers.delete(ramp.interval);
+    ramp.onDone?.();
   }
 
   // Hands the current recording off to a fade-out and forgets it, so a new
@@ -1408,6 +1449,8 @@ class WebSoundscapeEngine {
     this.media = null;
     this.mediaSource = null;
     if (!media) return;
+    // A fade-in still running on this recording would fight its fade-out.
+    this.cancelMediaRamp();
     this.rampMedia(media, 0, fadeMs, () => {
       try { media.pause(); } catch {}
       try { media.currentTime = 0; } catch {}
@@ -1760,9 +1803,17 @@ function AppContent() {
   const tabFadePending = useRef(false);
   if (lastTab.current !== tab) {
     lastTab.current = tab;
-    tabFade.setValue(0);
     tabFadePending.current = true;
+    // Native hides the incoming tab right here, inside the swap render.
+    if (Platform.OS !== 'web') tabFade.setValue(0);
   }
+  // On web the same write re-renders the animated view while this component
+  // is still rendering, which React reports as an error on every tab change.
+  // A layout effect runs after the commit and before the browser paints, so
+  // the incoming tab is hidden just as early without the mid-render update.
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && tabFadePending.current) tabFade.setValue(0);
+  }, [tab, tabFade]);
 
   useEffect(() => {
     if (!tabFadePending.current) return;
@@ -1912,7 +1963,14 @@ function AppContent() {
 
   useEffect(() => {
     let midnightTimer: ReturnType<typeof setTimeout> | null = null;
-    const refreshLunar = () => setLunar(lunarPhase());
+    // A new local day brings a new moon reading and a new daily phrase. The
+    // phrase loader keeps today's stored pick, so calling it again on the
+    // same day changes nothing. After a data wipe the phrase is cleared on
+    // purpose and stays cleared until the next launch.
+    const refreshLunar = () => {
+      setLunar(lunarPhase());
+      if (stateRef.current.hasAffirmation) loadDailyAffirmation();
+    };
     const scheduleMidnightRefresh = () => {
       const now = new Date();
       const nextMidnight = new Date(now);
@@ -1962,7 +2020,10 @@ function AppContent() {
 
   const mySign = useMemo(
     () => (mySignId && ZODIAC.find(z => z.id === mySignId)) || todaysSign(),
-    [mySignId],
+    // lunar refreshes at midnight and on return to the app, which carries an
+    // unchosen sign across a zodiac cusp.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mySignId, lunar],
   );
 
   useEffect(() => {
@@ -2038,7 +2099,9 @@ function AppContent() {
     scheduleAffirmationNotifs(pref);
   }
 
-  // Sleep timer: when minutes > 0, schedule a stop. Resets if play state changes.
+  // Sleep timer: when minutes > 0, schedule a stop. It keeps counting if the
+  // listener stops and starts again by hand, and the mini player shows the
+  // time left; only a full stop, a routine, or a wipe clears it.
   function setSleepTimer(minutes: number) {
     if (sleepTimeoutRef.current) {
       clearTimeout(sleepTimeoutRef.current);
@@ -2108,16 +2171,20 @@ function AppContent() {
   const webToneRef = useRef<WebToneEngine | null>(null);
   const webSoundscapeRef = useRef<WebSoundscapeEngine | null>(null);
   const toneVolumeRef = useRef(toneVolume);
+  // Ahead of the throttled state, so a mix that sets the level and starts
+  // its scene in the same tick plays at the level it just set.
+  const soundscapeVolumeRef = useRef(soundscapeVolume);
 
   useEffect(() => {
     toneVolumeRef.current = toneVolume;
   }, [toneVolume]);
 
   // Refs that always reflect latest values, for use inside throttle callbacks.
-  const stateRef = useRef({ leftHz, rightHz, isTonePlaying, isSoundscapePlaying });
+  const hasAffirmation = affirmation != null;
+  const stateRef = useRef({ leftHz, rightHz, isTonePlaying, isSoundscapePlaying, isBgPlaying, hasAffirmation });
   useEffect(() => {
-    stateRef.current = { leftHz, rightHz, isTonePlaying, isSoundscapePlaying };
-  }, [leftHz, rightHz, isTonePlaying, isSoundscapePlaying]);
+    stateRef.current = { leftHz, rightHz, isTonePlaying, isSoundscapePlaying, isBgPlaying, hasAffirmation };
+  }, [leftHz, rightHz, isTonePlaying, isSoundscapePlaying, isBgPlaying, hasAffirmation]);
 
   // Listening for five minutes or more marks the day as practiced. The timer
   // logs it mid-session; the stop path re-checks by wall clock in case Doze
@@ -2566,9 +2633,11 @@ function AppContent() {
       ]);
       stopTones();
       stopSoundscape();
-      // The engines restart from their configured levels on the next play.
+      // The tone engine restarts from its configured level on the next play.
+      // The soundscape engine takes its level as an argument to play, and
+      // restoring it here ramped the generated scenes back up for a moment
+      // before teardown, which ended the gentle fade with a burst of noise.
       webToneRef.current?.setVolume(toneVolumeRef.current);
-      webSoundscapeRef.current?.setVolume(soundscapeVolume);
     } else {
       await Promise.all([
         fadeNativePlayer(tone, 0),
@@ -2584,7 +2653,7 @@ function AppContent() {
     }
     if (soundscape) {
       try { soundscape.pause(); } catch {}
-      try { soundscape.volume = soundscapeVolume; } catch {}
+      try { soundscape.volume = soundscapeVolumeRef.current; } catch {}
       setIsSoundscapePlaying(false);
     }
   }
@@ -2741,12 +2810,16 @@ function AppContent() {
 
   function applyUser(p: UserPreset) {
     clearRoutineSchedule();
-    setLeftHz(p.leftHz);
-    setRightHz(p.rightHz);
+    // Presets saved by the first builds could hold values above today's
+    // ceiling. Clamp so the readout matches what the tone engine will play.
+    const l = clampHz(p.leftHz);
+    const r = clampHz(p.rightHz);
+    setLeftHz(l);
+    setRightHz(r);
     setActivePresetId(p.id);
-    const beatHz = Math.abs(p.leftHz - p.rightHz);
+    const beatHz = Math.abs(l - r);
     setActiveBand(beatHz === 0 ? 'tuning' : bandFor(beatHz).key);
-    if (stateRef.current.isTonePlaying) loadAndPlay(p.leftHz, p.rightHz);
+    if (stateRef.current.isTonePlaying) loadAndPlay(l, r);
     // A saved mix restores its soundscape lane too. The tone keeps the preset
     // rule above: it changes if it is playing and waits for Play otherwise.
     const mixScape = presetSoundscape(p);
@@ -2816,6 +2889,7 @@ function AppContent() {
 
   // Drops lock screen ownership from a player that is about to be released,
   // so the system's now-playing card does not outlive the audio.
+  const [soundscapePlayerEpoch, setSoundscapePlayerEpoch] = useState(0);
   function releaseLockScreen(player: AudioPlayer | null) {
     if (!player || lockScreenPlayerRef.current !== player) return;
     try { lockScreenSubRef.current?.remove(); } catch {}
@@ -2826,6 +2900,31 @@ function AppContent() {
     }
     try { player.clearLockScreenControls(); } catch {}
     lockScreenPlayerRef.current = null;
+  }
+
+  // A pause the app did not ask for (lock screen, headset button, another
+  // app taking audio focus) means the listener wants silence, so both lanes
+  // stop. The lock screen card only controls one player; stopping just that
+  // one left the other lane sounding with no card to pause it.
+  function mirrorExternalPause() {
+    if (stateRef.current.isTonePlaying) stopTones();
+    // Android marks players it paused for a call or an alarm and restarts
+    // them when focus comes back. A soundscape player that is only paused
+    // would start up again behind a stopped UI, so let it go entirely; the
+    // next play builds a fresh one.
+    const soundscapePlayer = soundscapePlayerRef.current;
+    soundscapePlayerRef.current = null;
+    soundscapeSourceKeyRef.current = null;
+    stopSoundscape();
+    if (soundscapePlayer) {
+      releaseLockScreen(soundscapePlayer);
+      retireSoundscapePlayer(soundscapePlayer, 0);
+    }
+    // The imported audio layer is a third lane with no card of its own.
+    if (stateRef.current.isBgPlaying) {
+      try { bgPlayerRef.current?.pause(); } catch {}
+      setIsBgPlaying(false);
+    }
   }
 
   useEffect(() => {
@@ -2884,19 +2983,35 @@ function AppContent() {
           let stillPaused = true;
           try { stillPaused = !primary.playing; } catch {}
           if (!stillPaused) return;
-          if (lane === 'tone') stopTones();
-          else stopSoundscape();
+          mirrorExternalPause();
         }, 1200);
       });
     } catch {}
-  }, [isTonePlaying, isSoundscapePlaying, activeRoutine, displayBandName, beat, activeSoundscape]);
+    // A player adopted while it is already paused from outside sends no
+    // further status update, so the listener above would never hear about
+    // it and the lane would read as playing while silent. Check once after
+    // the same settle time. Loading and buffering also report "not playing",
+    // so only a loaded, idle player counts.
+    if (!externalPauseTimerRef.current) {
+      externalPauseTimerRef.current = setTimeout(() => {
+        externalPauseTimerRef.current = null;
+        if (lockScreenPlayerRef.current !== primary) return;
+        let silent = false;
+        try { silent = primary.isLoaded && !primary.isBuffering && !primary.playing; } catch {}
+        if (silent) mirrorExternalPause();
+      }, 1200);
+    }
+  }, [isTonePlaying, isSoundscapePlaying, activeRoutine, displayBandName, beat, activeSoundscape, soundscapePlayerEpoch]);
 
   function deleteUser(p: UserPreset) {
     confirmAction('Delete preset?', `"${p.name}" will be removed.`, 'Delete', () => {
       setUserPresets(curr => curr.filter(x => x.id !== p.id));
       if (activePresetId === p.id) {
+        // The tone may still be playing, so keep its band color instead of
+        // dropping the backdrop to gray until the next control touch.
         setActivePresetId(null);
-        setActiveBand('none');
+        const beatHz = Math.abs(leftHz - rightHz);
+        setActiveBand(beatHz === 0 ? 'tuning' : bandFor(beatHz).key);
       }
     });
   }
@@ -2908,8 +3023,10 @@ function AppContent() {
   }
 
   function confirmSave() {
-    const name = saveName.trim();
-    if (!name) { setShowSaveModal(false); return; }
+    // A cleared name field falls back to the suggested name, so Save always
+    // saves instead of closing without a word.
+    const name = saveName.trim()
+      || (activeSoundscape ? `${beat} Hz · ${activeSoundscape.name}` : `${beat} Hz mix`);
     const preset: UserPreset = {
       id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       name, leftHz, rightHz, createdAt: Date.now(),
@@ -2923,6 +3040,7 @@ function AppContent() {
     setUserPresets(curr => [preset, ...curr]);
     setActivePresetId(preset.id);
     setShowSaveModal(false);
+    notify('Mix saved', `"${name}" now leads your Quick Starts.`);
   }
 
   // --- Background music ----------------------------------------------------
@@ -3018,7 +3136,7 @@ function AppContent() {
     try {
       if (Platform.OS === 'web') {
         if (!webSoundscapeRef.current) webSoundscapeRef.current = new WebSoundscapeEngine();
-        await webSoundscapeRef.current.play(id, soundscapeVolume, speed);
+        await webSoundscapeRef.current.play(id, soundscapeVolumeRef.current, speed);
         if (myGeneration !== soundscapePlayGenRef.current) return;
         setActiveSoundscapeId(id);
         setIsSoundscapePlaying(true);
@@ -3034,20 +3152,28 @@ function AppContent() {
         pendingSoundscapeSourcesRef.current.delete(sourcePromise);
       }
       if (myGeneration !== soundscapePlayGenRef.current) return;
-      const target = effectiveSoundscapeVolume(id, soundscapeVolume);
+      const target = effectiveSoundscapeVolume(id, soundscapeVolumeRef.current);
       const current = soundscapePlayerRef.current;
       if (!current || soundscapeSourceKeyRef.current !== sourceKey) {
         const p = createAudioPlayer(source);
         p.loop = true;
         soundscapePlayerRef.current = p;
         soundscapeSourceKeyRef.current = sourceKey;
+        // A fan speed change swaps the player without changing the scene, so
+        // nothing else would tell the lock screen effect to adopt this one.
+        setSoundscapePlayerEpoch(epoch => epoch + 1);
         if (current && stateRef.current.isSoundscapePlaying) {
           // Cross over: the old scene keeps sounding while the new one rises.
           releaseLockScreen(current);
           retireSoundscapePlayer(current, SOUNDSCAPE_CROSSFADE_MS);
           p.volume = 0;
           p.play();
-          fadeNativePlayer(p, target, SOUNDSCAPE_CROSSFADE_MS).catch(() => {});
+          // Land on the volume as it stands when the fade ends, so a slider
+          // move made during the crossfade is not undone by it.
+          fadeNativePlayer(p, target, SOUNDSCAPE_CROSSFADE_MS).then(() => {
+            if (soundscapePlayerRef.current !== p) return;
+            try { p.volume = effectiveSoundscapeVolume(id, soundscapeVolumeRef.current); } catch {}
+          }).catch(() => {});
         } else {
           if (current) {
             releaseLockScreen(current);
@@ -3116,6 +3242,7 @@ function AppContent() {
   useEffect(() => { liveHzRef.current = { l: leftHz, r: rightHz }; }, [leftHz, rightHz]);
 
   function changeSoundscapeVolume(v: number) {
+    soundscapeVolumeRef.current = v;
     soundscapeVolumeState.set(v);
     if (Platform.OS === 'web') webSoundscapeRef.current?.setVolume(v);
     if (soundscapePlayerRef.current && activeSoundscapeId) {
@@ -3284,11 +3411,19 @@ function AppContent() {
     setBgFileName(null);
     setBgVolume(0.5);
     setActiveSoundscapeId(null);
+    soundscapeVolumeRef.current = 0.42;
     setSoundscapeVolume(0.42);
+    fanSpeedRef.current = DEFAULT_FAN_SPEED;
+    setFanSpeed(DEFAULT_FAN_SPEED);
     setAudioSafetyAck(false);
     setShowAudioSafetyModal(false);
     pendingRoutineRef.current = null;
     setOnboardingIsReplay(false);
+    // The other tabs stay mounted while hidden and hold their own copies of
+    // wiped values (mala count, breath cue and vibration choices, tarot deck).
+    // Unmount them so the next visit starts from the empty store instead of
+    // writing the old values back. More stays up to report the result.
+    setVisitedTabs(current => ({ ...current, breath: false, chakras: false, horoscopes: false }));
 
     if (failures.length > 0) {
       throw new Error('Simply Ambient could not verify a complete data wipe.');
@@ -3402,6 +3537,7 @@ function AppContent() {
                   bandColor={beatColor}
                   requestedTechniqueId={breathRequest}
                   onRequestedTechniqueHandled={h.setBreathRequestHandled}
+                  active={tab === 'breath'}
                 />
               </TabPane>
             ) : null}
@@ -3437,6 +3573,7 @@ function AppContent() {
             {visitedTabs.more ? (
               <TabPane active={tab === 'more'}>
                 <MemoMoreView
+                  isActive={tab === 'more'}
                   notifPref={notifPref}
                   onChangeNotifPref={h.changeNotifPref}
                   affirmation={affirmation}
@@ -3865,6 +4002,15 @@ function MiniPlayer({
         Platform.OS === 'web' ? ({ willChange: 'transform' } as any) : null,
       ]}
     >
+      {/* Shade under the floating player. The page scrolls behind it, and
+          without this a bright button passing through the thin gap above the
+          tab bar showed as a white sliver along the player's bottom edge. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(9,9,24,0)', 'rgba(9,9,24,0.78)', 'rgba(9,9,24,0.94)']}
+        locations={[0, 0.6, 1]}
+        style={styles.miniPlayerShade}
+      />
       <View
         style={[
           styles.miniPlayer,
@@ -4355,16 +4501,17 @@ function FrequenciesView(props: FreqViewProps) {
         <Text style={styles.title}>Binaural frequency generator</Text>
       </View>
 
-      <AmbientSurface accent={beatColor} quiet showOrb={false} style={styles.freqAffirmationCard}>
+      {/* Reading: an open plate between two rules, no box. */}
+      <HairlinePlate accent={beatColor} style={styles.freqAffirmationCard}>
         <View style={styles.freqAffirmationTopline}>
-          <View style={[styles.freqAffirmationRule, { backgroundColor: beatColor }]} />
           <Text style={[styles.freqAffirmationLabel, { color: beatColor }]}>A THOUGHT TO CARRY</Text>
           <Text style={[styles.freqAffirmationGlyph, { color: beatColor }]}>✦</Text>
         </View>
         <ManifestQuote />
-      </AmbientSurface>
+      </HairlinePlate>
 
-      <AmbientSurface accent={beatColor} showOrb={false} style={styles.beatCard}>
+      {/* Controls: clear glass, so the page's own color comes through. */}
+      <ClearPanel accent={beatColor} style={styles.beatCard}>
         <View style={styles.beatHeaderRow}>
           <View>
             <Text style={[styles.beatLabel, { color: beatColor }]}>SESSION CHAMBER</Text>
@@ -4380,13 +4527,7 @@ function FrequenciesView(props: FreqViewProps) {
             <Text style={styles.saveBtnText}>＋ Save</Text>
           </TouchableOpacity>
         </View>
-        <HzSignalOrbit
-          leftHz={leftHz}
-          rightHz={rightHz}
-          beatHz={beat}
-          accent={beatColor}
-          playing={isTonePlaying}
-        />
+        <HzSignalStage beatHz={beat} accent={beatColor} playing={isTonePlaying} />
         <View style={[styles.bandPill, { backgroundColor: beatColor + '22', borderColor: beatColor }]}>
           <View style={[styles.bandDot, { backgroundColor: beatColor }]} />
           <Text numberOfLines={2} style={[styles.bandText, { color: beatColor }]}>
@@ -4492,7 +4633,7 @@ function FrequenciesView(props: FreqViewProps) {
             </>
           )}
         </TouchableOpacity>
-      </AmbientSurface>
+      </ClearPanel>
 
       <TouchableOpacity
         activeOpacity={0.8}
@@ -4507,24 +4648,22 @@ function FrequenciesView(props: FreqViewProps) {
         </Text>
         <Text style={styles.advancedToggleMeta}>L {leftHz} · R {rightHz} Hz</Text>
       </TouchableOpacity>
-      {showEarTuning ? (
-        <>
-          <FrequencyControl
-            ear="L" label="LEFT"
-            hz={leftHz}
-            color="#8FB8DE"
-            onCommit={props.onCommitLeft}
-            onSlide={props.onSlideLeft}
-          />
-          <FrequencyControl
-            ear="R" label="RIGHT"
-            hz={rightHz}
-            color="#D68097"
-            onCommit={props.onCommitRight}
-            onSlide={props.onSlideRight}
-          />
-        </>
-      ) : null}
+      <Disclosure open={showEarTuning}>
+        <FrequencyControl
+          ear="L" label="LEFT"
+          hz={leftHz}
+          color="#8FB8DE"
+          onCommit={props.onCommitLeft}
+          onSlide={props.onSlideLeft}
+        />
+        <FrequencyControl
+          ear="R" label="RIGHT"
+          hz={rightHz}
+          color="#D68097"
+          onCommit={props.onCommitRight}
+          onSlide={props.onSlideRight}
+        />
+      </Disclosure>
 
       <EditorialSection
         index="01"
@@ -4534,27 +4673,8 @@ function FrequenciesView(props: FreqViewProps) {
         accent={beatColor}
       />
       <EdgeFadeCarousel contentContainerStyle={styles.presetRow}>
-        {PRESETS.map(p => {
-          const active = activePresetId === p.id;
-          return (
-            <TouchableOpacity
-              key={p.id}
-              activeOpacity={0.85}
-              onPress={() => props.onApplyBuiltIn(p)}
-              accessibilityRole="button"
-              accessibilityLabel={`${p.name} preset, ${p.range}. ${p.blurb}`}
-              accessibilityState={{ selected: active }}
-              style={[styles.presetChip, {
-                backgroundColor: active ? p.color : 'rgba(255,255,255,0.05)',
-                borderColor: active ? p.color : 'rgba(255,255,255,0.12)',
-              }]}
-            >
-              <Text style={[styles.presetName, { color: active ? '#0B0B1F' : '#fff' }]}>{p.name}</Text>
-              <Text style={[styles.presetRange, { color: active ? '#0B0B1F99' : '#ffffff88' }]}>{p.range}</Text>
-              <Text style={[styles.presetBlurb, { color: active ? '#0B0B1F99' : '#ffffff66' }]}>{p.blurb}</Text>
-            </TouchableOpacity>
-          );
-        })}
+        {/* Saved mixes lead the row. At the end of it, a mix saved a moment
+            ago sat a dozen cards off screen and looked like it had vanished. */}
         {userPresets.map(p => {
           const active = activePresetId === p.id;
           const userColor = '#9DC7AC';
@@ -4594,6 +4714,27 @@ function FrequenciesView(props: FreqViewProps) {
                 <Text style={[styles.presetDeleteText, { color: active ? '#0B0B1F88' : '#ffffff77' }]}>✕</Text>
               </TouchableOpacity>
             </View>
+          );
+        })}
+        {PRESETS.map(p => {
+          const active = activePresetId === p.id;
+          return (
+            <TouchableOpacity
+              key={p.id}
+              activeOpacity={0.85}
+              onPress={() => props.onApplyBuiltIn(p)}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.name} preset, ${p.range}. ${p.blurb}`}
+              accessibilityState={{ selected: active }}
+              style={[styles.presetChip, {
+                backgroundColor: active ? p.color : 'rgba(255,255,255,0.05)',
+                borderColor: active ? p.color : 'rgba(255,255,255,0.12)',
+              }]}
+            >
+              <Text style={[styles.presetName, { color: active ? '#0B0B1F' : '#fff' }]}>{p.name}</Text>
+              <Text style={[styles.presetRange, { color: active ? '#0B0B1F99' : '#ffffff88' }]}>{p.range}</Text>
+              <Text style={[styles.presetBlurb, { color: active ? '#0B0B1F99' : '#ffffff66' }]}>{p.blurb}</Text>
+            </TouchableOpacity>
           );
         })}
       </EdgeFadeCarousel>
@@ -4637,7 +4778,7 @@ function FrequenciesView(props: FreqViewProps) {
         accent="#9DC7AC"
       />
 
-      <AmbientSurface accent="#9DC7AC" quiet showOrb={false} style={styles.mixerCard}>
+      <ClearPanel accent="#9DC7AC" style={styles.mixerCard}>
       <View style={styles.sleepRow}>
         <Text style={styles.sleepLabel}>STILLNESS · auto-end</Text>
         <View style={styles.sleepPills}>
@@ -4740,7 +4881,7 @@ function FrequenciesView(props: FreqViewProps) {
           </TouchableOpacity>
         )}
       </View>
-      </AmbientSurface>
+      </ClearPanel>
 
       <Modal
         visible={customSleepOpen}
@@ -4798,207 +4939,18 @@ function FrequenciesView(props: FreqViewProps) {
   );
 }
 
-function HzSignalOrbit({
-  leftHz,
-  rightHz,
+function HzSignalStage({
   beatHz,
   accent,
   playing,
 }: {
-  leftHz: number;
-  rightHz: number;
   beatHz: number;
   accent: string;
   playing: boolean;
 }) {
-  const leftSpin = useRef(new Animated.Value(0)).current;
-  const rightSpin = useRef(new Animated.Value(0)).current;
-  const beatSpin = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => subscription.remove();
-  }, []);
-
-  useEffect(() => {
-    const spinValues = [leftSpin, rightSpin, beatSpin];
-    const values = [...spinValues, pulse];
-
-    if (reduceMotion) {
-      values.forEach(value => {
-        value.stopAnimation();
-        value.setValue(0);
-      });
-      return;
-    }
-
-    if (!playing) {
-      let alive = true;
-      const settlers: Animated.CompositeAnimation[] = [];
-
-      // Complete whichever half of the revolution is shortest, then normalize
-      // back to zero. Values 0 and 1 render at the same angle, so the final
-      // normalization is invisible and the next session starts from rest.
-      spinValues.forEach(value => {
-        value.stopAnimation(current => {
-          if (!alive) return;
-          const phase = Math.max(0, Math.min(1, current));
-          const target = phase >= 0.5 ? 1 : 0;
-          const distance = Math.abs(target - phase);
-          if (distance < 0.001) {
-            value.setValue(0);
-            return;
-          }
-          const settle = Animated.timing(value, {
-            toValue: target,
-            duration: Math.round(620 + distance * 680),
-            easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
-          });
-          settlers.push(settle);
-          settle.start(({ finished }) => {
-            if (finished && alive) value.setValue(0);
-          });
-        });
-      });
-
-      pulse.stopAnimation(current => {
-        if (!alive) return;
-        if (current <= 0.001) {
-          pulse.setValue(0);
-          return;
-        }
-        const settle = Animated.timing(pulse, {
-          toValue: 0,
-          duration: 720,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        });
-        settlers.push(settle);
-        settle.start();
-      });
-
-      return () => {
-        alive = false;
-        settlers.forEach(settle => settle.stop());
-        values.forEach(value => value.stopAnimation());
-      };
-    }
-
-    // Audible carriers are compressed into a calm visual range: higher Hz
-    // rotates faster, while the visible beat controls the innermost orbit.
-    const carrierDuration = (hz: number) => {
-      const normalized = Math.max(0, Math.min(1, (hz - MIN_HZ) / (MAX_HZ - MIN_HZ)));
-      return Math.round(14500 - normalized * 9000);
-    };
-    const beatDuration = Math.round(16000 - Math.max(0, Math.min(MAX_BEAT, beatHz)) / MAX_BEAT * 12000);
-    const pulseDuration = Math.round(2600 - Math.max(0, Math.min(MAX_BEAT, beatHz)) / MAX_BEAT * 1200);
-
-    leftSpin.setValue(0);
-    rightSpin.setValue(0);
-    beatSpin.setValue(0);
-    pulse.setValue(0);
-
-    let alive = true;
-
-    // Animated.loop around a single timing animation can stop after one pass
-    // on some native drivers. Relaunch each completed revolution explicitly;
-    // the 1 -> 0 reset is visually seamless because those phases are 360° apart.
-    const repeatSpin = (value: Animated.Value, duration: number) => {
-      let current: Animated.CompositeAnimation | null = null;
-      const run = () => {
-        if (!alive) return;
-        value.setValue(0);
-        current = Animated.timing(value, {
-          toValue: 1,
-          duration,
-          easing: Easing.linear,
-          useNativeDriver: true,
-        });
-        current.start(({ finished }) => {
-          current = null;
-          if (finished && alive) run();
-        });
-      };
-      run();
-      return () => current?.stop();
-    };
-
-    let pulseAnimation: Animated.CompositeAnimation | null = null;
-    const runPulse = () => {
-      if (!alive) return;
-      pulse.setValue(0);
-      pulseAnimation = Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1, duration: pulseDuration, easing: Easing.inOut(Easing.sin), useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0, duration: pulseDuration, easing: Easing.inOut(Easing.sin), useNativeDriver: true,
-        }),
-      ]);
-      pulseAnimation.start(({ finished }) => {
-        pulseAnimation = null;
-        if (finished && alive) runPulse();
-      });
-    };
-
-    const stopSpins = [
-      repeatSpin(leftSpin, carrierDuration(leftHz)),
-      repeatSpin(rightSpin, carrierDuration(rightHz)),
-      repeatSpin(beatSpin, beatDuration),
-    ];
-    runPulse();
-
-    return () => {
-      alive = false;
-      stopSpins.forEach(stop => stop());
-      pulseAnimation?.stop();
-    };
-  }, [beatHz, beatSpin, leftHz, leftSpin, playing, pulse, reduceMotion, rightHz, rightSpin]);
-
-  const leftRotation = leftSpin.interpolate({ inputRange: [0, 1], outputRange: ['-8deg', '352deg'] });
-  const rightRotation = rightSpin.interpolate({ inputRange: [0, 1], outputRange: ['13deg', '-347deg'] });
-  const beatRotation = beatSpin.interpolate({ inputRange: [0, 1], outputRange: ['-20deg', '340deg'] });
-  const coreScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.09] });
-  const coreOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] });
-
   return (
     <View style={styles.signalStage} pointerEvents="none">
-      <Animated.View
-        style={[
-          styles.signalOrbit,
-          styles.signalOrbitOuter,
-          { borderColor: accent + '32', transform: [{ rotate: leftRotation }] },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.signalOrbit,
-          styles.signalOrbitMiddle,
-          { borderColor: accent + '4D', transform: [{ rotate: rightRotation }] },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.signalOrbit,
-          styles.signalOrbitInner,
-          { borderColor: accent + '73', transform: [{ rotate: beatRotation }] },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.signalCore,
-          {
-            backgroundColor: accent + '1D',
-            shadowColor: accent,
-            opacity: reduceMotion ? 0.82 : coreOpacity,
-            transform: [{ scale: reduceMotion ? 1 : coreScale }],
-          },
-        ]}
-      />
+      <HzRipples beatHz={beatHz} accent={accent} playing={playing} />
       <Text style={styles.beatHz}>
         {beatHz.toFixed(0)}<Text style={styles.beatHzUnit}> Hz</Text>
       </Text>
@@ -5136,9 +5088,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20, paddingTop: 8, paddingBottom: 18,
   },
   freqEnsoWrap: { alignItems: 'center', paddingTop: 12, marginBottom: -2 },
-  freqAffirmationCard: {
-    marginBottom: 14, paddingHorizontal: 17, paddingVertical: 14, minHeight: 92,
-  },
+  freqAffirmationCard: { marginBottom: 20, minHeight: 92 },
   freqAffirmationTopline: { flexDirection: 'row', alignItems: 'center' },
   freqAffirmationRule: { width: 18, height: 2, borderRadius: 1, marginRight: 8 },
   freqAffirmationLabel: { flex: 1, fontSize: 8.5, fontWeight: '900', letterSpacing: 1.8 },
@@ -5201,14 +5151,6 @@ const styles = StyleSheet.create({
     width: '100%', height: 154, alignItems: 'center', justifyContent: 'center',
     marginTop: 3, overflow: 'hidden',
   },
-  signalOrbit: { position: 'absolute', borderWidth: 1, borderRadius: 999 },
-  signalOrbitOuter: { width: 224, height: 112 },
-  signalOrbitMiddle: { width: 176, height: 98 },
-  signalOrbitInner: { width: 124, height: 84 },
-  signalCore: {
-    position: 'absolute', width: 76, height: 76, borderRadius: 38,
-    shadowOpacity: 0.45, shadowRadius: 22, shadowOffset: { width: 0, height: 0 },
-  },
   bandPill: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 14, paddingVertical: 6,
@@ -5229,7 +5171,7 @@ const styles = StyleSheet.create({
   signalReadoutCenter: {
     borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
   },
-  signalReadoutLabel: { color: '#7F7F93', fontSize: 8, fontWeight: '800', letterSpacing: 1.5 },
+  signalReadoutLabel: { color: '#A3A3B5', fontSize: 8, fontWeight: '800', letterSpacing: 1.5 },
   signalReadoutValue: { color: '#F6F3FA', fontSize: 12, fontWeight: '700', marginTop: 4 },
   primarySessionBtn: {
     minHeight: 58,
@@ -5283,13 +5225,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', paddingHorizontal: 4, marginTop: 6,
   },
-  rangeText: { color: '#ffffff55', fontSize: 11 },
-  rangeHint: { color: '#ffffff55', fontSize: 10, fontStyle: 'italic' },
+  rangeText: { color: '#ffffff8C', fontSize: 11 },
+  rangeHint: { color: '#ffffff8C', fontSize: 10, fontStyle: 'italic' },
   minMaxRow: {
     flexDirection: 'row', justifyContent: 'space-between',
     paddingHorizontal: 4, marginTop: -2,
   },
-  minMaxText: { color: '#ffffff44', fontSize: 9, letterSpacing: 0.5 },
+  minMaxText: { color: '#ffffff8C', fontSize: 9, letterSpacing: 0.5 },
   adjBtn: {
     paddingHorizontal: 14, paddingVertical: 5,
     borderWidth: 1, borderRadius: 999,
@@ -5303,7 +5245,7 @@ const styles = StyleSheet.create({
     marginTop: 10, marginBottom: 10, paddingHorizontal: 4,
   },
   sectionSub: {
-    color: '#ffffff66', fontSize: 11, marginTop: -6, marginBottom: 10,
+    color: '#ffffff8C', fontSize: 11, marginTop: -6, marginBottom: 10,
     paddingHorizontal: 4, fontStyle: 'italic',
   },
   presetRow: { paddingRight: 12, paddingVertical: 5 },
@@ -5332,7 +5274,7 @@ const styles = StyleSheet.create({
 
   mixerCard: { padding: 18, marginBottom: 2 },
   sleepRow: { marginHorizontal: 0 },
-  sleepLabel: { color: '#ffffff80', fontSize: 10, letterSpacing: 2, fontWeight: '600', marginBottom: 8 },
+  sleepLabel: { color: '#ffffff99', fontSize: 10, letterSpacing: 2, fontWeight: '600', marginBottom: 8 },
   sleepPills: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   sleepPill: {
     paddingHorizontal: 12, paddingVertical: 6,
@@ -5385,13 +5327,18 @@ const styles = StyleSheet.create({
   audioSafetyBody: { color: '#ffffffcc', fontSize: 13, lineHeight: 20, marginBottom: 10 },
   audioSafetyActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
   audioSafetyCancelBtn: {
-    flex: 1, paddingVertical: 12, borderRadius: 12,
+    paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
+    alignItems: 'center', justifyContent: 'center',
   },
   audioSafetyCancelText: { color: '#ffffffaa', fontSize: 13, fontWeight: '600', letterSpacing: 1 },
-  audioSafetySetBtn: { flex: 1.4, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
-  audioSafetySetText: { color: '#0B0B1F', fontSize: 12, fontWeight: '800', letterSpacing: 1.5 },
+  audioSafetySetBtn: {
+    flex: 1, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  audioSafetySetText: {
+    color: '#0B0B1F', fontSize: 12, fontWeight: '800', letterSpacing: 1.2, textAlign: 'center',
+  },
 
   mixerDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.09)', marginVertical: 20 },
   mixerLabel: { color: '#9DC7AC', fontSize: 10, letterSpacing: 2, fontWeight: '700', marginBottom: 10 },
@@ -5403,7 +5350,7 @@ const styles = StyleSheet.create({
     paddingVertical: 18, alignItems: 'center',
   },
   bgPickText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  bgPickHint: { color: '#ffffff66', fontSize: 11, marginTop: 4 },
+  bgPickHint: { color: '#ffffff80', fontSize: 11, marginTop: 4, textAlign: 'center' },
   bgFileRow: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12,
@@ -5426,7 +5373,7 @@ const styles = StyleSheet.create({
   bgVolLabel: { color: '#ffffff80', fontSize: 10, letterSpacing: 1.5, fontWeight: '600', marginBottom: 2 },
 
   footnote: {
-    color: '#ffffff66', fontSize: 12, textAlign: 'center',
+    color: '#ffffff8C', fontSize: 12, textAlign: 'center',
     marginTop: 22, paddingHorizontal: 20, lineHeight: 18,
   },
 
@@ -5525,6 +5472,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   miniPlayerRoutine: { minHeight: 108 },
+  miniPlayerShade: { position: 'absolute', left: 0, right: 0, top: 30, bottom: 0 },
   miniPlayerMainRow: { flexDirection: 'row', alignItems: 'center' },
   miniPlayBtn: {
     width: 48,
@@ -5554,14 +5502,14 @@ const styles = StyleSheet.create({
   },
   miniRoutineStepTopline: { flexDirection: 'row', alignItems: 'center' },
   miniRoutineStepNumber: {
-    color: '#777789', fontSize: 7, fontWeight: '900', letterSpacing: 0.8,
+    color: '#A2A2B4', fontSize: 7, fontWeight: '900', letterSpacing: 0.8,
     marginRight: 5,
   },
   miniRoutineStepLabel: {
-    flex: 1, color: '#8B8A99', fontSize: 7.5, fontWeight: '800', letterSpacing: 0.65,
+    flex: 1, color: '#A4A3B2', fontSize: 7.5, fontWeight: '800', letterSpacing: 0.65,
   },
   miniRoutineStepTime: {
-    color: '#777685', fontSize: 8, fontWeight: '800', letterSpacing: 0.7,
+    color: '#A4A3B2', fontSize: 8, fontWeight: '800', letterSpacing: 0.7,
     marginTop: 2,
   },
   miniStopBtn: {
@@ -5662,16 +5610,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', marginTop: 4,
   },
-  beatSliderLabel: { color: '#ffffff90', fontSize: 10, letterSpacing: 2, fontWeight: '600' },
-  beatSliderHint: { color: '#ffffff55', fontSize: 10, fontStyle: 'italic' },
+  beatSliderLabel: { color: '#ffffffA6', fontSize: 10, letterSpacing: 2, fontWeight: '600' },
+  beatSliderHint: { color: '#ffffff8C', fontSize: 10, fontStyle: 'italic' },
   advancedToggle: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingVertical: 10, paddingHorizontal: 16,
-    borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)',
-    backgroundColor: 'rgba(0,0,0,0.22)', marginBottom: 18,
+    borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.05)', marginBottom: 18,
   },
   advancedToggleText: { color: '#ffffff90', fontSize: 11, letterSpacing: 2, fontWeight: '600' },
-  advancedToggleMeta: { color: '#ffffff66', fontSize: 11, letterSpacing: 0.5 },
+  advancedToggleMeta: { color: '#ffffff8C', fontSize: 11, letterSpacing: 0.5 },
   presetDeleteBtn: {
     position: 'absolute', top: 6, right: 8,
     width: 20, height: 20, borderRadius: 10,

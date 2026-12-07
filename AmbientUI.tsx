@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
+import { CLEAR_BORDER, CLEAR_FILL } from './Panels';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 /**
@@ -267,7 +268,10 @@ export function AmbientVeil({
     return (
       <Pressable
         ref={veilRef}
-        style={[shared.veil, style]}
+        // Pressable on web defaults to a hand cursor and a tab stop. This
+        // one is the whole page background, so it should have neither.
+        style={[shared.veil, shared.veilWebClip, shared.veilWebPressable, style]}
+        tabIndex={-1}
         onPressIn={rememberTouchPoint}
         onPress={spawnTouchRipple}
         onLayout={measureVeil}
@@ -354,11 +358,15 @@ function VeilAtmosphere({
           { transform: [{ translateX: auraX }, { translateY: auraY }, { scale: auraScale }] },
         ]}
       >
+        {/* Steep enough, and finished early enough, that the glow reaches
+            full transparency before the layer's straight bottom edge on both
+            native and web. A shallower diagonal left a faint hard line
+            across the page where the layer ended. */}
         <LinearGradient
           colors={[accent + '24', accent + '08', 'transparent']}
-          locations={[0, 0.56, 1]}
+          locations={[0, 0.42, 0.7]}
           start={{ x: 0, y: 0 }}
-          end={{ x: 0.92, y: 1 }}
+          end={{ x: 0.3, y: 0.85 }}
           style={StyleSheet.absoluteFill}
         />
       </Animated.View>
@@ -531,19 +539,24 @@ function RippleField({
     />
   );
 
+  // Unique per veil. Several veils are mounted at once (hidden tabs, More
+  // rooms), and on web a shared id made every glow resolve to the first
+  // gradient in the document, which could belong to a hidden tab.
+  const meetGradientId = 'veilMeet' + React.useId().replace(/:/g, '');
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {minimal ? null : (
         <Animated.View style={[shared.rippleMeet, { opacity: meetOpacity, transform: [{ scale: meetScale }] }]}>
           <Svg width="100%" height="100%" viewBox="0 0 100 100">
             <Defs>
-              <RadialGradient id="veilMeet">
+              <RadialGradient id={meetGradientId}>
                 <Stop offset="0" stopColor={accent} stopOpacity={0.3} />
                 <Stop offset="0.7" stopColor={accent} stopOpacity={0.08} />
                 <Stop offset="1" stopColor={accent} stopOpacity={0} />
               </RadialGradient>
             </Defs>
-            <Circle cx={50} cy={50} r={50} fill="url(#veilMeet)" />
+            <Circle cx={50} cy={50} r={50} fill={`url(#${meetGradientId})`} />
           </Svg>
         </Animated.View>
       )}
@@ -793,50 +806,93 @@ export function EditorialSection({
   );
 }
 
+// The app's standard pane: clear glass with soft corners, so each page's own
+// color comes through. `quiet` drops the accent from the border for panes that
+// sit beside a louder one.
 export function AmbientSurface({
   accent,
   children,
   style,
   quiet = false,
-  showOrb = true,
 }: {
   accent: string;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   quiet?: boolean;
-  showOrb?: boolean;
 }) {
   return (
-    <View
-      style={[
-        shared.surface,
-        quiet && shared.surfaceQuiet,
-        { borderColor: accent + (quiet ? '26' : '46'), shadowColor: accent },
-        style,
-      ]}
-    >
-      <LinearGradient
-        colors={quiet
-          ? ['rgba(31,32,57,0.88)', accent + '0B', 'rgba(16,17,36,0.94)']
-          : [accent + '29', 'rgba(35,36,63,0.96)', 'rgba(15,16,35,0.98)']}
-        locations={[0, 0.5, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-      {showOrb ? (
-        <View style={[shared.surfaceOrb, { backgroundColor: accent + '16' }]} pointerEvents="none" />
-      ) : null}
-      <LinearGradient
-        colors={['rgba(255,255,255,0.22)', 'transparent']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={shared.surfaceHighlight}
-        pointerEvents="none"
-      />
+    <View style={[shared.surface, !quiet && { borderColor: accent + '3D' }, style]}>
       {children}
     </View>
+  );
+}
+
+// A panel that opens and closes with an eased half-second height and fade
+// instead of snapping in. The content lays out at its natural height inside
+// an absolutely positioned wrapper, and the outer view animates up to that
+// measured height. Reduce Motion skips the animation.
+export function Disclosure({
+  open,
+  children,
+  style,
+}: {
+  open: boolean;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const [mounted, setMounted] = React.useState(open);
+  const [contentHeight, setContentHeight] = React.useState(0);
+  const [reduceMotion, setReduceMotion] = React.useState(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (open) setMounted(true);
+    progress.stopAnimation();
+    if (reduceMotion) {
+      progress.setValue(open ? 1 : 0);
+      if (!open) setMounted(false);
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: 480,
+      easing: Easing.inOut(Easing.cubic),
+      // Height cannot run on the native driver.
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished && !open) setMounted(false);
+    });
+  }, [open, progress, reduceMotion]);
+
+  if (!mounted) return null;
+  return (
+    <Animated.View
+      style={[
+        shared.disclosure,
+        style,
+        {
+          height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, contentHeight] }),
+          opacity: progress,
+        },
+      ]}
+      pointerEvents={open ? 'auto' : 'none'}
+    >
+      <View
+        style={shared.disclosureContent}
+        onLayout={event => {
+          const next = event.nativeEvent.layout.height;
+          setContentHeight(current => (Math.abs(current - next) < 0.5 ? current : next));
+        }}
+      >
+        {children}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -909,19 +965,40 @@ export function StatusStrip({
         ]}
       />
       <Text style={[shared.statusLabel, { color: accent }]} numberOfLines={1}>{label}</Text>
-      {detail ? <Text style={shared.statusDetail} numberOfLines={1}> · {detail}</Text> : null}
+      {detail ? <Text style={shared.statusDetail} numberOfLines={1}>{'· '}{detail}</Text> : null}
     </View>
   );
 }
 
+// Props that hide a decorative Svg from screen readers. react-native-svg on
+// web passes props it does not know straight to the DOM, where React rejects
+// the native-only names, so web gets the ARIA attribute and native gets the
+// React Native props.
+export const DECORATIVE_SVG_PROPS: Record<string, unknown> = Platform.OS === 'web'
+  ? { 'aria-hidden': true }
+  : {
+      accessible: false,
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no-hide-descendants',
+    };
+
 const shared = StyleSheet.create({
   veil: { flex: 1, backgroundColor: 'transparent', overflow: 'hidden' },
+  // On web an overflow-hidden box can still be scrolled by the browser when
+  // focus or scrollIntoView lands on something inside it, and the aurora
+  // reaches past the right edge on purpose. That let a tap or a Tab key
+  // slide the whole page sideways. "clip" hides the same pixels and cannot
+  // be scrolled at all.
+  veilWebClip: { overflow: 'clip' as 'hidden' },
+  veilWebPressable: { cursor: 'auto' },
+  disclosure: { overflow: 'hidden' },
+  disclosureContent: { position: 'absolute', left: 0, right: 0, top: 0 },
   aurora: {
     position: 'absolute',
     top: -92,
     left: -96,
     right: -48,
-    height: 430,
+    height: 520,
     borderBottomRightRadius: 280,
   },
   rippleRing: {
@@ -1005,24 +1082,15 @@ const shared = StyleSheet.create({
     lineHeight: 30,
     letterSpacing: 0.2,
   },
-  sectionSubtitle: { color: '#A5A4B5', fontSize: 11.5, lineHeight: 17, marginTop: 3 },
+  sectionSubtitle: { color: '#C2C1D0', fontSize: 11.5, lineHeight: 17, marginTop: 3 },
 
   surface: {
     borderRadius: 26,
     borderWidth: 1,
-    backgroundColor: '#18192F',
+    borderColor: CLEAR_BORDER,
+    backgroundColor: CLEAR_FILL,
     overflow: 'hidden',
-    shadowOpacity: 0.16,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 5,
   },
-  surfaceQuiet: { shadowOpacity: 0.06, shadowRadius: 12 },
-  surfaceOrb: {
-    position: 'absolute', width: 160, height: 160, borderRadius: 80,
-    right: -72, top: -96,
-  },
-  surfaceHighlight: { position: 'absolute', top: 0, left: 24, right: 24, height: 1 },
 
   status: {
     minHeight: 38, borderRadius: 14, borderWidth: 1,
@@ -1031,5 +1099,6 @@ const shared = StyleSheet.create({
   },
   statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 8 },
   statusLabel: { flexShrink: 0, fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
-  statusDetail: { color: '#B0AEBD', fontSize: 11, flex: 1, minWidth: 0, flexShrink: 1 },
+  // The gap is a margin because web collapses a leading space in the text.
+  statusDetail: { color: '#B0AEBD', fontSize: 11, flex: 1, minWidth: 0, flexShrink: 1, marginLeft: 5 },
 });
