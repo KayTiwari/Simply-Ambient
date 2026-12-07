@@ -24,9 +24,17 @@ const ANDROID_PACKAGE = 'com.likechess.simplyambient';
 export const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`;
 const PLAY_MARKET_URL = `market://details?id=${ANDROID_PACKAGE}`;
 
-async function loadState(): Promise<RateState> {
+// Null means storage could not be read. Callers stop there: saving a fresh
+// state over one that could not be read would forget that the review prompt
+// already fired and let it fire a second time.
+async function loadState(): Promise<RateState | null> {
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY_RATE);
+    raw = await AsyncStorage.getItem(STORAGE_KEY_RATE);
+  } catch {
+    return null;
+  }
+  try {
     return normalizeRateState(raw ? JSON.parse(raw) : null);
   } catch {
     return normalizeRateState(null);
@@ -42,6 +50,7 @@ async function saveState(state: RateState): Promise<void> {
 /** Call once per cold start (App.tsx mount). */
 export async function recordAppOpen(): Promise<void> {
   const state = await loadState();
+  if (!state) return;
   await saveState(recordOpen(state, Date.now()));
 }
 
@@ -51,6 +60,7 @@ export async function recordAppOpen(): Promise<void> {
  */
 export async function recordSessionCompleted(): Promise<void> {
   const state = await loadState();
+  if (!state) return;
   await saveState(recordSession(state));
 }
 
@@ -63,7 +73,7 @@ export async function maybeRequestReview(): Promise<void> {
   try {
     if (Platform.OS === 'web') return;
     const state = await loadState();
-    if (!shouldRequestReview(state, Date.now())) return;
+    if (!state || !shouldRequestReview(state, Date.now())) return;
     // Persist first so a crash or double trigger can never prompt twice.
     await saveState(markPrompted(state, Date.now()));
     if (await StoreReview.isAvailableAsync()) {

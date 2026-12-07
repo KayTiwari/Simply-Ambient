@@ -51,6 +51,19 @@ export function addPractice(log: PracticeLog, kind: PracticeKind, date: Date = n
   return trimToMaxDays({ ...log, [key]: [...existing, kind] });
 }
 
+// Takes one kind off one day, for when its journal entry is deleted. A day
+// left with nothing practiced drops out of the log and out of the streak.
+export function removePractice(log: PracticeLog, kind: PracticeKind, date: Date): PracticeLog {
+  const key = practiceDayKey(date);
+  const existing = log[key];
+  if (!existing || !existing.includes(kind)) return log;
+  const rest = existing.filter(k => k !== kind);
+  const next = { ...log };
+  if (rest.length) next[key] = rest;
+  else delete next[key];
+  return next;
+}
+
 // Folds timestamps kept elsewhere (mood and gratitude entries predate this
 // log) into a view of the log without writing them back.
 export function mergePracticeTimestamps(
@@ -97,10 +110,48 @@ export async function loadPracticeLog(storage: PracticeStorage): Promise<Practic
   }
 }
 
-export async function recordPractice(storage: PracticeStorage, kind: PracticeKind, date: Date = new Date()): Promise<void> {
+// The log as a write should see it. A read that throws returns null so the
+// caller leaves storage alone: treating that as an empty log and saving it
+// back would replace months of history with a single day. Unparseable data
+// has nothing left to protect, so it reads as empty.
+async function readPracticeLogForWrite(storage: PracticeStorage): Promise<PracticeLog | null> {
+  let raw: string | null;
   try {
-    const current = await loadPracticeLog(storage);
-    const next = addPractice(current, kind, date);
-    if (next !== current) await storage.setItem(STORAGE_KEY_PRACTICE, JSON.stringify(next));
-  } catch {}
+    raw = await storage.getItem(STORAGE_KEY_PRACTICE);
+  } catch {
+    return null;
+  }
+  try {
+    return normalizePracticeLog(raw ? JSON.parse(raw) : null);
+  } catch {
+    return {};
+  }
+}
+
+// Writes run one at a time. Each one reads, changes, and saves the whole
+// log, so two overlapping writes would let the later save drop the earlier.
+let writeQueue: Promise<void> = Promise.resolve();
+
+function updatePracticeLog(
+  storage: PracticeStorage,
+  change: (log: PracticeLog) => PracticeLog,
+): Promise<void> {
+  const run = async () => {
+    try {
+      const current = await readPracticeLogForWrite(storage);
+      if (!current) return;
+      const next = change(current);
+      if (next !== current) await storage.setItem(STORAGE_KEY_PRACTICE, JSON.stringify(next));
+    } catch {}
+  };
+  writeQueue = writeQueue.then(run, run);
+  return writeQueue;
+}
+
+export function recordPractice(storage: PracticeStorage, kind: PracticeKind, date: Date = new Date()): Promise<void> {
+  return updatePracticeLog(storage, log => addPractice(log, kind, date));
+}
+
+export function forgetPractice(storage: PracticeStorage, kind: PracticeKind, date: Date): Promise<void> {
+  return updatePracticeLog(storage, log => removePractice(log, kind, date));
 }

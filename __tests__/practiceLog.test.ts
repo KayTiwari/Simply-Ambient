@@ -6,6 +6,8 @@ import {
   practiceStreak,
   practicedDaysInMonth,
   recordPractice,
+  forgetPractice,
+  removePractice,
   loadPracticeLog,
   PRACTICE_LOG_MAX_DAYS,
   STORAGE_KEY_PRACTICE,
@@ -95,5 +97,72 @@ describe('practice log', () => {
     expect(await loadPracticeLog(storage)).toEqual({ '2026-09-27': ['listen', 'breath'] });
     store.set(STORAGE_KEY_PRACTICE, '{oops');
     expect(await loadPracticeLog(storage)).toEqual({});
+  });
+
+  it('removes one kind from one day and drops a day left empty', () => {
+    const log: PracticeLog = { '2026-09-26': ['mood'], '2026-09-27': ['listen', 'mood'] };
+    const trimmed = removePractice(log, 'mood', day(2026, 9, 27));
+    expect(trimmed).toEqual({ '2026-09-26': ['mood'], '2026-09-27': ['listen'] });
+    const emptied = removePractice(trimmed, 'mood', day(2026, 9, 26));
+    expect(emptied).toEqual({ '2026-09-27': ['listen'] });
+    expect(practiceStreak(log, day(2026, 9, 27))).toBe(2);
+    expect(practiceStreak(emptied, day(2026, 9, 27))).toBe(1);
+    // Nothing to remove hands back the same object, so no write follows.
+    expect(removePractice(emptied, 'gratitude', day(2026, 9, 27))).toBe(emptied);
+    expect(removePractice(emptied, 'mood', day(2026, 1, 1))).toBe(emptied);
+  });
+
+  it('forgets a practice through storage', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => { store.set(k, v); },
+    };
+    await recordPractice(storage, 'mood', day(2026, 9, 27));
+    await recordPractice(storage, 'listen', day(2026, 9, 27));
+    await forgetPractice(storage, 'mood', day(2026, 9, 27));
+    expect(await loadPracticeLog(storage)).toEqual({ '2026-09-27': ['listen'] });
+  });
+
+  it('leaves stored history alone when the read fails', async () => {
+    const history = JSON.stringify({ '2026-09-01': ['listen'], '2026-09-02': ['breath'] });
+    const store = new Map<string, string>([[STORAGE_KEY_PRACTICE, history]]);
+    let failReads = true;
+    let writes = 0;
+    const storage = {
+      getItem: async (k: string) => {
+        if (failReads) throw new Error('storage unavailable');
+        return store.get(k) ?? null;
+      },
+      setItem: async (k: string, v: string) => { writes += 1; store.set(k, v); },
+    };
+    await recordPractice(storage, 'mood', day(2026, 9, 27));
+    await forgetPractice(storage, 'listen', day(2026, 9, 1));
+    expect(writes).toBe(0);
+    expect(store.get(STORAGE_KEY_PRACTICE)).toBe(history);
+    failReads = false;
+    await recordPractice(storage, 'mood', day(2026, 9, 27));
+    expect(Object.keys(await loadPracticeLog(storage))).toEqual(['2026-09-01', '2026-09-02', '2026-09-27']);
+  });
+
+  it('keeps every entry when writes overlap', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => {
+        const value = store.get(k) ?? null;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return value;
+      },
+      setItem: async (k: string, v: string) => { store.set(k, v); },
+    };
+    await Promise.all([
+      recordPractice(storage, 'mood', day(2026, 9, 27)),
+      recordPractice(storage, 'gratitude', day(2026, 9, 27)),
+      recordPractice(storage, 'listen', day(2026, 9, 26)),
+    ]);
+    expect(await loadPracticeLog(storage)).toEqual({
+      '2026-09-26': ['listen'],
+      '2026-09-27': ['mood', 'gratitude'],
+    });
   });
 });
