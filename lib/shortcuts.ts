@@ -85,10 +85,16 @@ export function shortcutPathSegments(url: string): string[] {
     rest = trimmed.slice(schemeEnd + 3);
   }
   const noQuery = rest.split(/[?#]/)[0];
-  return noQuery
-    .split('/')
-    .map(part => decodeURIComponent(part).trim().toLowerCase())
-    .filter(Boolean);
+  try {
+    return noQuery
+      .split('/')
+      .map(part => decodeURIComponent(part).trim().toLowerCase())
+      .filter(Boolean);
+  } catch {
+    // A bad percent escape (simplyambient://more/%) throws URIError. Treat
+    // the link as unrecognized so it cannot crash a running app.
+    return [];
+  }
 }
 
 export function parseShortcutUrl(url: string | null | undefined): ShortcutTarget | null {

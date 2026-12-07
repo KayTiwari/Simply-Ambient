@@ -14,6 +14,11 @@ describe('shortcut URLs', () => {
     expect(shortcutPathSegments('')).toEqual([]);
   });
 
+  it('ignores a link with a broken percent escape instead of throwing', () => {
+    expect(shortcutPathSegments('simplyambient://more/%')).toEqual([]);
+    expect(parseShortcutUrl('simplyambient://more/%E0%A4%A')).toBeNull();
+  });
+
   it('resolves routines, techniques, soundscapes, rooms, and tabs', () => {
     expect(parseShortcutUrl('simplyambient://routine/deep-sleep')).toEqual({ kind: 'routine', id: 'deep-sleep' });
     expect(parseShortcutUrl('simplyambient://routine/unknown')).toEqual({ kind: 'more', page: 'routines' });

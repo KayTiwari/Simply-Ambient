@@ -21,6 +21,25 @@ describe('lunar countdown labels', () => {
     expect(lunarCountdownLabel(oneDayBeforeNew)).toBe('1 day until New Moon');
   });
 
+  test('steps down one day at a time and lands on each event once', () => {
+    // The app samples the phase once per local day. Walk two years of days
+    // and check the labels never skip "1 day" or repeat "today".
+    const labels: string[] = [];
+    for (let day = 0; day < 730; day++) {
+      labels.push(lunarCountdownLabel((0.137 + day / SYNODIC_MONTH_DAYS) % 1));
+    }
+    for (let i = 1; i < labels.length; i++) {
+      const today = labels[i];
+      const yesterday = labels[i - 1];
+      if (today.endsWith('today')) {
+        expect(yesterday).toMatch(/^1 day until/);
+      }
+      if (yesterday.endsWith('today')) {
+        expect(today.endsWith('today')).toBe(false);
+      }
+    }
+  });
+
   test('does not present invalid phase data as a lunar event', () => {
     expect(lunarCountdownLabel(Number.NaN)).toBe('Moon timing unavailable');
   });
