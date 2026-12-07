@@ -32,7 +32,7 @@ describe('tarot web proxy', () => {
     await handler({ query: { n: '3' } }, res);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://freehoroscopeapi.com/api/v1/tarot/cards/random?n=3',
+      expect.stringMatching(/^https:\/\/freehoroscopeapi\.com\/api\/v1\/tarot\/cards\/random\?n=3&_=[a-z0-9]+$/),
     );
   });
 
@@ -47,7 +47,7 @@ describe('tarot web proxy', () => {
     await handler({ query: { n: '5', minor: 'true' } }, res);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://freehoroscopeapi.com/api/v1/tarot/cards/random?n=5&minor=true',
+      expect.stringMatching(/^https:\/\/freehoroscopeapi\.com\/api\/v1\/tarot\/cards\/random\?n=5&minor=true&_=[a-z0-9]+$/),
     );
   });
 });
