@@ -71,7 +71,7 @@ const MAJORS: Record<string, Oriented<TarotReading>> = {
     },
     reversed: {
       lead: 'An inherited rule no longer fits, and your own way is asking to be found.',
-      body: 'Reversed, the Hierophant questions convention: beliefs followed out of habit, or pressure to conform. Keep what still rings true and set down the rest.',
+      body: 'Reversed, the Hierophant questions convention: beliefs followed out of habit, or pressure to conform. Keep what still rings true and set down what no longer does.',
     },
   },
   lovers: {
@@ -121,7 +121,7 @@ const MAJORS: Record<string, Oriented<TarotReading>> = {
     },
     reversed: {
       lead: 'A turn of events feels against you, or you are bracing against a change already underway.',
-      body: 'Reversed, the Wheel shows resistance to a cycle, a run of setbacks, or a pattern repeating. Look for the part you can influence and loosen your grip on the rest.',
+      body: 'Reversed, the Wheel shows resistance to a cycle, a run of setbacks, or a pattern repeating. Look for the part you can influence and loosen your grip on what you cannot.',
     },
   },
   justice: {

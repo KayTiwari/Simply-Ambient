@@ -43,7 +43,7 @@ catches types and content invariants; everything below needs eyes and ears.
 ## First run and walkthrough
 
 - [ ] Fresh install (or WIPE ALL DATA + restart): walkthrough appears with 6
-      progress dots; "Skip the rest" on the intent step exits immediately.
+      progress dots; "Skip setup" on the intent step exits immediately.
 - [ ] Finish the flow: recommendations match the picked intent; the final
       Good to know step lists soundscapes, sleep timer, presets, settings.
 - [ ] More > Settings > Replay the intro: 4 dots, no legal or profile step;

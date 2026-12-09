@@ -361,7 +361,7 @@ export default function OnboardingView({
                   disabled={!intent}
                   onPress={goNext}
                 />
-                <SecondaryAction label="Skip the rest" onPress={persistProfileAndDone} />
+                <SecondaryAction label="Skip setup" onPress={persistProfileAndDone} />
               </View>
             </ScrollView>
           )}
