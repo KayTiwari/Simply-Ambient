@@ -2038,7 +2038,7 @@ function AppContent() {
   }
 
   // Affirmations. The explicit reroll draws a fresh phrase and stores it as
-  // today's pick, so the choice holds for the rest of the day and the hub
+  // today's pick, so the choice holds until the day ends and the hub
   // preview shows the same text.
   async function refreshAffirmation() {
     setAffLoading(true);

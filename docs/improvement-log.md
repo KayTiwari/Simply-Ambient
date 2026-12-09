@@ -166,7 +166,7 @@ entry point in Settings.
 ### Manual QA instructions
 
 1. Fresh install: 6 dots, flow = welcome, safety, intent, profile, recs, tips.
-   "Skip the rest" on the intent step still exits immediately (skippable).
+   "Skip setup" on the intent step still exits immediately (skippable).
 2. Profile step Skip lands on recommendations, then tips, then ENTER.
 3. More > Settings > "Replay the intro": 4 dots, no legal step, no profile
    step. Finishing returns to Settings exactly as it was.

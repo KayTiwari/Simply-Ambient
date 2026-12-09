@@ -66,7 +66,7 @@ The primary interface is beat-first: choose a perceived beat from 0 to 40 Hz, th
 
 Soft Rain, Ocean Tide, Forest Air, Trickling Stream, Hearth, White Noise, Pink Noise, Brown Noise, Night Breeze, Summer Night, Distant Thunder, Airplane Cabin, Night Train, Box Fan, Ceiling Fan, Desk Fan, and Vent Hum are available without an account. The active panel changes atmosphere to match the selected scene, and the three fans take a Low, Medium, or High speed.
 
-Seven scenes are bundled recordings (the long nature beds ship as seamless three-minute loops). The rest are generated on the device by `lib/soundscapeSynth.ts`, which the native WAV renderer and the web engine share, so both platforms produce the same sound.
+Seven scenes are bundled recordings (the long nature beds ship as seamless three-minute loops). The others are generated on the device by `lib/soundscapeSynth.ts`, which the native WAV renderer and the web engine share, so both platforms produce the same sound.
 
 ### Saved mixes
 
