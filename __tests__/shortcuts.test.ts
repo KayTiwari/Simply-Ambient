@@ -8,7 +8,7 @@ import {
 describe('shortcut URLs', () => {
   it('reads the app scheme and Expo development links alike', () => {
     expect(shortcutPathSegments('simplyambient://routine/deep-sleep')).toEqual(['routine', 'deep-sleep']);
-    expect(shortcutPathSegments('exp://192.168.1.4:8081/--/routine/deep-sleep?x=1')).toEqual(['routine', 'deep-sleep']);
+    expect(shortcutPathSegments('exp://192.0.2.1:8081/--/routine/deep-sleep?x=1')).toEqual(['routine', 'deep-sleep']);
     expect(shortcutPathSegments('SimplyAmbient://Breathe/Box#frag')).toEqual(['breathe', 'box']);
     expect(shortcutPathSegments('https://binaural.vercel.app/routine/deep-sleep')).toEqual([]);
     expect(shortcutPathSegments('')).toEqual([]);

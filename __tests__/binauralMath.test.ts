@@ -89,7 +89,7 @@ describe('comfortableCarrier', () => {
 
 describe('btoaFallback / atobFallback', () => {
   test('round-trip ASCII strings', () => {
-    const cases = ['hello world', '', 'a', 'ab', 'abc', 'tiwkay@gmail.com', 'Simply Ambient'];
+    const cases = ['hello world', '', 'a', 'ab', 'abc', 'someone@example.com', 'Simply Ambient'];
     for (const s of cases) {
       expect(atobFallback(btoaFallback(s))).toBe(s);
     }
@@ -99,7 +99,7 @@ describe('btoaFallback / atobFallback', () => {
     expect(btoaFallback('M')).toBe('TQ==');
     expect(btoaFallback('Ma')).toBe('TWE=');
     expect(atobFallback('TWFu')).toBe('Man');
-    expect(atobFallback('dGl3a2F5QGdtYWlsLmNvbQ==')).toBe('tiwkay@gmail.com');
+    expect(atobFallback('c29tZW9uZUBleGFtcGxlLmNvbQ==')).toBe('someone@example.com');
   });
 });
 
