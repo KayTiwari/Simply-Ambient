@@ -56,7 +56,7 @@ sectionSub + one control) is strong and is the design system for this pass.
 
 Per-batch entries follow as they land.
 
-## Batch 1: Journal (commit 45306e2)
+## Batch 1: Journal (commit d83d236)
 
 Mood is day-scoped end to end: same-day taps replace today's entry, the
 backfill accepts today before noon and replaces rather than duplicates,
@@ -72,7 +72,7 @@ Grounding. Manifestations record `manifestedAt`, show ages ("Since May 3"),
 celebrate arrivals ("Arrived Jul 9") in the renamed ARRIVED section, and
 tally "n arrived so far" from 2 up.
 
-## Batch 2: Hub + Practice (commit b283290)
+## Batch 2: Hub + Practice (commit 2287e8e)
 
 Hub greets by time of day and stored first name; pulse chips are honest
 (GRATITUDE STREAK named as such, both windows 7 days, averages and trends
@@ -86,7 +86,7 @@ a play/pause pill on the control card, NATURE and STEADY NOISE groups, and
 slider accessibility. Grounding becomes a tappable five-step ritual with a
 completion line and the "1 thing" plural fix.
 
-## Batch 3: App pages (commit 1fdbc30)
+## Batch 3: App pages (commit 7a2ccf7)
 
 The formsubmit relay is disclosed in PRIVACY_FACTS, the Safety data
 paragraph, and the Feedback page itself. Safety's contraindications and
