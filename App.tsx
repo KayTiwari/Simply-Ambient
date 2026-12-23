@@ -310,6 +310,7 @@ import {
   MAX_HZ,
   clampHz,
   comfortableCarrier,
+  octaveNote,
   splitBeatCarrier,
   btoaFallback,
 } from './lib/binauralMath';
@@ -733,7 +734,7 @@ export function todaysSign(date: Date = new Date()): Zodiac {
 const PRESETS: BuiltInPreset[] = [
   { id: 'delta',    band: 'delta', name: 'Delta',    range: '0.5–4 Hz',  beatHz: 2,  carrier: 200, color: '#8F97DE', blurb: 'Surrender · Restoration' },
   { id: 'theta',    band: 'theta', name: 'Theta',    range: '4–8 Hz',    beatHz: 6,  carrier: 200, color: '#A498E8', blurb: 'Visualize · Receive' },
-  { id: 'schumann', band: 'alpha', name: 'Schumann', range: '7.83 Hz',   beatHz: 8,  carrier: 200, color: '#9DC7AC', blurb: 'Earth’s heartbeat' },
+  { id: 'schumann', band: 'alpha', name: 'Schumann', range: '8 Hz',      beatHz: 8,  carrier: 200, color: '#9DC7AC', blurb: 'Near Earth’s 7.83 Hz' },
   { id: 'alpha',    band: 'alpha', name: 'Alpha',    range: '8–13 Hz',   beatHz: 10, carrier: 200, color: '#8FB8DE', blurb: 'Aligned focus · Allow' },
   { id: 'beta',     band: 'beta',  name: 'Beta',     range: '13–30 Hz',  beatHz: 18, carrier: 200, color: '#E0A470', blurb: 'Direct · Take action' },
   { id: 'gamma',    band: 'gamma', name: 'Gamma',    range: '30–100 Hz', beatHz: 40, carrier: 200, color: '#D68097', blurb: 'Insight · Knowing' },
@@ -2015,7 +2016,6 @@ function AppContent() {
   const activeRoutineRef = useRef<ActiveRoutineSession | null>(null);
   const cancelRoutineTimerRef = useRef<CancelTimer | null>(null);
   const routineGenerationRef = useRef(0);
-  const pendingRoutineRef = useRef<RoutinePathPayload | null>(null);
 
   useEffect(() => {
     activeRoutineRef.current = activeRoutine;
@@ -2032,6 +2032,8 @@ function AppContent() {
   // get the volume reminder once each new session before the first Play tap.
   const [audioSafetyAck, setAudioSafetyAck] = useState(false);
   const [showAudioSafetyModal, setShowAudioSafetyModal] = useState(false);
+  // What the listener asked to hear, held until they answer the reminder.
+  const pendingPlayRef = useRef<(() => void) | null>(null);
 
   const mySign = useMemo(
     () => (mySignId && ZODIAC.find(z => z.id === mySignId)) || todaysSign(),
@@ -2222,6 +2224,13 @@ function AppContent() {
   const activeChakra = activePresetId && activePresetId.startsWith('cr-')
     ? CHAKRAS.find(c => c.id === activePresetId) ?? null
     : null;
+  const activeDosha = activePresetId?.startsWith('dosha-')
+    ? DOSHAS.find(d => `dosha-${d.id}` === activePresetId) ?? null
+    : null;
+  // Traditional pitches are played in a gentler octave. Say so wherever the
+  // named pitch and the ear readouts sit side by side.
+  const namedPitchHz = activeTuning?.hz ?? activeChakra?.hz ?? activeDosha?.balanceHz ?? null;
+  const tuningNote = namedPitchHz == null ? null : octaveNote(namedPitchHz, (leftHz + rightHz) / 2);
   const activeSoundscape = activeSoundscapeId
     ? SOUNDSCAPES.find(s => s.id === activeSoundscapeId) ?? null
     : null;
@@ -2373,13 +2382,12 @@ function AppContent() {
   }
 
   function clearRoutineSchedule() {
-    if (!activeRoutineRef.current && !pendingRoutineRef.current && !cancelRoutineTimerRef.current) return;
+    if (!activeRoutineRef.current && !cancelRoutineTimerRef.current) return;
     routineGenerationRef.current += 1;
     cancelRoutineTimerRef.current?.();
     cancelRoutineTimerRef.current = null;
     activeRoutineRef.current = null;
     setActiveRoutine(null);
-    pendingRoutineRef.current = null;
   }
 
   function stopTones() {
@@ -2486,18 +2494,12 @@ function AppContent() {
     cancelRoutineTimerRef.current = null;
     routineGenerationRef.current += 1;
     const generation = routineGenerationRef.current;
-    pendingRoutineRef.current = null;
     setSleepTimer(0);
     syncRoutineToClock(path, Date.now(), generation);
   }
 
   function requestStartRoutine(path: RoutinePathPayload) {
-    if (!audioSafetyAck) {
-      pendingRoutineRef.current = path;
-      setShowAudioSafetyModal(true);
-      return;
-    }
-    beginRoutine(path);
+    withVolumeCheck(() => beginRoutine(path));
   }
 
   function requestStopRoutine() {
@@ -2523,7 +2525,7 @@ function AppContent() {
       case 'soundscape': {
         const scape = SOUNDSCAPES.find(s => s.id === target.id);
         switchTab('more', () => setMorePageRequest('soundscapes'));
-        if (scape) playSoundscape(scape.id);
+        if (scape) withVolumeCheck(() => playSoundscape(scape.id));
         return;
       }
       case 'more': {
@@ -2658,25 +2660,29 @@ function AppContent() {
 
   function togglePlay() {
     if (isTonePlaying || isToneLoading) { stopTones(); return; }
-    // Show the audio-safety modal once per app session before the first
-    // Play. Confirmation starts playback. State resets on cold start
-    // (useState in App), so users get the reminder each new session.
-    if (!audioSafetyAck) {
-      setShowAudioSafetyModal(true);
-      return;
-    }
-    startSession();
+    withVolumeCheck(startSession);
+  }
+
+  // Every way of starting sound passes through here. The reminder shows once
+  // per app session, before the first sound of any kind, and confirming it
+  // starts what was asked for. State resets on cold start.
+  function withVolumeCheck(play: () => void) {
+    if (audioSafetyAck) { play(); return; }
+    pendingPlayRef.current = play;
+    setShowAudioSafetyModal(true);
   }
 
   function acknowledgeAudioSafetyAndPlay() {
     setAudioSafetyAck(true);
     setShowAudioSafetyModal(false);
-    const pendingRoutine = pendingRoutineRef.current;
-    if (pendingRoutine) {
-      beginRoutine(pendingRoutine);
-      return;
-    }
-    startSession();
+    const play = pendingPlayRef.current;
+    pendingPlayRef.current = null;
+    play?.();
+  }
+
+  function dismissAudioSafety() {
+    pendingPlayRef.current = null;
+    setShowAudioSafetyModal(false);
   }
 
   function startSession() {
@@ -2829,7 +2835,7 @@ function AppContent() {
         setFanSpeed(p.fanSpeed);
         AsyncStorage.setItem(STORAGE_KEY_FAN_SPEED, p.fanSpeed).catch(() => {});
       }
-      playSoundscape(mixScape.id);
+      withVolumeCheck(() => playSoundscape(mixScape.id));
     }
   }
 
@@ -2858,6 +2864,14 @@ function AppContent() {
     setActivePresetId(c.id);
     setActiveBand(c.band);
     if (stateRef.current.isTonePlaying) loadAndPlay(l, r);
+  }
+
+  // Begin on the Chakras tab plays the center that is highlighted there, even
+  // before a row has been tapped.
+  function beginChakra(c: Chakra) {
+    applyChakra(c);
+    const carrier = comfortableCarrier(c.hz);
+    withVolumeCheck(() => loadAndPlay(clampHz(carrier - 3), clampHz(carrier + 3)));
   }
 
   function applyDosha(d: Dosha) {
@@ -3066,6 +3080,11 @@ function AppContent() {
       setIsBgPlaying(false);
       return;
     }
+    withVolumeCheck(playBg);
+  }
+
+  function playBg() {
+    if (!bgUri) return;
     if (!bgPlayerRef.current) {
       const p = createSessionPlayer({ uri: bgUri });
       p.loop = true;
@@ -3221,7 +3240,7 @@ function AppContent() {
       stopSoundscape();
       return;
     }
-    playSoundscape(id);
+    withVolumeCheck(() => playSoundscape(id));
   }
 
   const soundscapeVolumeState = useThrottledSetter(setSoundscapeVolume, SLIDER_STATE_INTERVAL_MS);
@@ -3411,7 +3430,7 @@ function AppContent() {
     setFanSpeed(DEFAULT_FAN_SPEED);
     setAudioSafetyAck(false);
     setShowAudioSafetyModal(false);
-    pendingRoutineRef.current = null;
+    pendingPlayRef.current = null;
     setOnboardingIsReplay(false);
     // The other tabs stay mounted while hidden and hold their own copies of
     // wiped values (mala count, breath cue and vibration choices, tarot deck).
@@ -3436,7 +3455,7 @@ function AppContent() {
     setSleepTimer, commitLeft, commitRight, onLeftSlide, onRightSlide,
     slideBeatCarrier, commitBeatCarrier, applyBuiltIn, applyUser, applyTuning, deleteUser,
     openSaveModal, togglePlay, changeToneVolume, pickBgFile, toggleBg, changeBgVolume, clearBg,
-    applyChakra, applyDosha, selectMyZodiac,
+    applyChakra, beginChakra, applyDosha, selectMyZodiac,
     changeNotifPref, refreshAffirmation,
     toggleSoundscape: (id: string) => toggleSoundscape(id as SoundscapeKey),
     changeSoundscapeVolume, changeFanSpeed, requestStartRoutine, requestStopRoutine,
@@ -3492,6 +3511,7 @@ function AppContent() {
                 activeBand={activeBand}
                 activeTuning={activeTuning}
                 activeChakra={activeChakra}
+                tuningNote={tuningNote}
                 activePresetId={activePresetId}
                 sleepMinutes={sleepMinutes}
                 onSetSleepTimer={h.setSleepTimer}
@@ -3542,6 +3562,8 @@ function AppContent() {
                   doshas={DOSHAS}
                   activePresetId={activePresetId}
                   onApplyChakra={h.applyChakra}
+                  onBeginChakra={h.beginChakra}
+                  octaveNote={tuningNote}
                   onApplyDosha={h.applyDosha}
                   toneIsPlaying={isTonePlaying && tab === 'chakras'}
                   toneIsLoading={isToneLoading}
@@ -3726,18 +3748,15 @@ function AppContent() {
         visible={showAudioSafetyModal}
         transparent
         animationType="fade"
-        onRequestClose={() => {
-          pendingRoutineRef.current = null;
-          setShowAudioSafetyModal(false);
-        }}
+        onRequestClose={dismissAudioSafety}
       >
         <View style={styles.audioSafetyBackdrop}>
           <View style={styles.audioSafetyCard}>
             <Text style={styles.audioSafetyTitle}>Volume check</Text>
             <Text style={styles.audioSafetyBody}>
               Set your device volume to a low, comfortable level before tapping
-              Play. Binaural tones should feel gentle in stereo headphones or
-              earbuds. If anything feels piercing, sharp, or uncomfortable, stop
+              Play. Tones and soundscapes should feel gentle, above all in
+              headphones or earbuds. If anything feels piercing, sharp, or uncomfortable, stop
               immediately and lower the volume.
             </Text>
             <Text style={styles.audioSafetyBody}>
@@ -3747,11 +3766,9 @@ function AppContent() {
             <View style={styles.audioSafetyActions}>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => {
-                  pendingRoutineRef.current = null;
-                  setShowAudioSafetyModal(false);
-                }}
+                onPress={dismissAudioSafety}
                 style={styles.audioSafetyCancelBtn}
+                accessibilityRole="button"
                 accessibilityLabel="Cancel"
               >
                 <Text style={styles.audioSafetyCancelText}>Cancel</Text>
@@ -3760,6 +3777,7 @@ function AppContent() {
                 activeOpacity={0.85}
                 onPress={acknowledgeAudioSafetyAndPlay}
                 style={[styles.audioSafetySetBtn, { backgroundColor: beatColor }]}
+                accessibilityRole="button"
                 accessibilityLabel="Acknowledge audio safety and start playback"
               >
                 <Text style={styles.audioSafetySetText}>I UNDERSTAND, PLAY</Text>
@@ -4403,6 +4421,7 @@ type FreqViewProps = {
   activeBand: BandKey;
   activeTuning: TuningPreset | null;
   activeChakra: Chakra | null;
+  tuningNote: string | null;
   activePresetId: string | null;
   sleepMinutes: number;
   onSetSleepTimer: (m: number) => void;
@@ -4437,7 +4456,7 @@ const MemoFrequenciesView = React.memo(FrequenciesView);
 
 function FrequenciesView(props: FreqViewProps) {
   const {
-    leftHz, rightHz, beat, band, activeBand, activeTuning, activeChakra, activePresetId,
+    leftHz, rightHz, beat, band, activeBand, activeTuning, activeChakra, tuningNote, activePresetId,
     sleepMinutes, onSetSleepTimer,
     isTonePlaying, isToneLoading, toneVolume, userPresets,
     bgFileName, isBgPlaying, bgVolume,
@@ -4474,6 +4493,21 @@ function FrequenciesView(props: FreqViewProps) {
     setCustomSleepInput('');
   }
 
+  // On a short phone the ring steps aside and the quote moves under the
+  // controls, which keeps the Start button above the tab bar.
+  const { height: windowHeight } = useWindowDimensions();
+  const shortScreen = windowHeight < 720;
+  // Reading: an open plate between two rules, no box.
+  const thought = (
+    <HairlinePlate accent={beatColor} style={styles.freqAffirmationCard}>
+      <View style={styles.freqAffirmationTopline}>
+        <Text style={[styles.freqAffirmationLabel, { color: beatColor }]}>A THOUGHT TO CARRY</Text>
+        <Text style={[styles.freqAffirmationGlyph, { color: beatColor }]}>✦</Text>
+      </View>
+      <ManifestQuote />
+    </HairlinePlate>
+  );
+
   return (
     <AmbientVeil
       accent={beatColor}
@@ -4487,22 +4521,17 @@ function FrequenciesView(props: FreqViewProps) {
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
-      <View style={styles.freqEnsoWrap} pointerEvents="none">
-        <View style={styles.enso} />
-      </View>
+      {shortScreen ? null : (
+        <View style={styles.freqEnsoWrap} pointerEvents="none">
+          <View style={styles.enso} />
+        </View>
+      )}
       <View style={styles.freqEditorialHeader}>
         <Text accessibilityRole="header" style={styles.ambience}>Simply Ambient</Text>
         <Text style={styles.title}>Binaural frequency generator</Text>
       </View>
 
-      {/* Reading: an open plate between two rules, no box. */}
-      <HairlinePlate accent={beatColor} style={styles.freqAffirmationCard}>
-        <View style={styles.freqAffirmationTopline}>
-          <Text style={[styles.freqAffirmationLabel, { color: beatColor }]}>A THOUGHT TO CARRY</Text>
-          <Text style={[styles.freqAffirmationGlyph, { color: beatColor }]}>✦</Text>
-        </View>
-        <ManifestQuote />
-      </HairlinePlate>
+      {shortScreen ? null : thought}
 
       {/* Controls: clear glass, so the page's own color comes through. */}
       <ClearPanel accent={beatColor} style={styles.beatCard}>
@@ -4529,9 +4558,33 @@ function FrequenciesView(props: FreqViewProps) {
               ? `${activeChakra.name} · ${activeChakra.bija} · ${activeChakra.element}`
               : activeTuning
                 ? `${activeTuning.name} · ${activeTuning.intent}`
-                : band.name}
+                : activePresetId === 'schumann'
+                  ? `Schumann · ${band.name}`
+                  : band.name}
           </Text>
         </View>
+        {tuningNote ? <Text style={styles.tuningNote}>{tuningNote}</Text> : null}
+
+        {/* Start sits under the number it plays, so it is on screen without
+            scrolling. The sliders below are for fine tuning. */}
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={props.onTogglePlay}
+          disabled={isToneLoading}
+          style={[styles.primarySessionBtn, { backgroundColor: isTonePlaying ? '#fff' : beatColor }]}
+          accessibilityRole="button"
+          accessibilityLabel={isTonePlaying ? 'Stop binaural session' : 'Start binaural session'}
+          accessibilityState={{ disabled: isToneLoading, busy: isToneLoading }}
+        >
+          {isToneLoading ? (
+            <ActivityIndicator color="#0B0B1F" />
+          ) : (
+            <>
+              <Text style={styles.primarySessionMark}>{isTonePlaying ? 'Ⅱ' : '▶'}</Text>
+              <Text style={styles.primarySessionText}>{isTonePlaying ? 'STOP SESSION' : 'START SESSION'}</Text>
+            </>
+          )}
+        </TouchableOpacity>
 
         <View style={styles.signalReadoutRow}>
           <View style={styles.signalReadout}>
@@ -4608,26 +4661,9 @@ function FrequenciesView(props: FreqViewProps) {
             }}
           />
         </View>
-
-        <TouchableOpacity
-          activeOpacity={0.88}
-          onPress={props.onTogglePlay}
-          disabled={isToneLoading}
-          style={[styles.primarySessionBtn, { backgroundColor: isTonePlaying ? '#fff' : beatColor }]}
-          accessibilityRole="button"
-          accessibilityLabel={isTonePlaying ? 'Stop binaural session' : 'Start binaural session'}
-          accessibilityState={{ disabled: isToneLoading, busy: isToneLoading }}
-        >
-          {isToneLoading ? (
-            <ActivityIndicator color="#0B0B1F" />
-          ) : (
-            <>
-              <Text style={styles.primarySessionMark}>{isTonePlaying ? 'Ⅱ' : '▶'}</Text>
-              <Text style={styles.primarySessionText}>{isTonePlaying ? 'STOP SESSION' : 'START SESSION'}</Text>
-            </>
-          )}
-        </TouchableOpacity>
       </ClearPanel>
+
+      {shortScreen ? thought : null}
 
       <TouchableOpacity
         activeOpacity={0.8}
@@ -5598,6 +5634,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
 
+  tuningNote: { color: '#D0CFDD', fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 8 },
   beatSliderBlock: { width: '100%', marginTop: 10, marginBottom: 4 },
   beatSlider: { width: '100%', height: 30 },
   beatSliderLabelRow: {

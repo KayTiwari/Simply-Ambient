@@ -2,6 +2,18 @@
 
 This file records user-facing Simply Ambient releases. Version 2.0.0 is compared with the previous finished Android production build, 1.0.5.
 
+## Unreleased
+
+- The sleep timer, routine steps, and fade-outs keep running on Android while the phone is locked. They used to wait until the app was opened again.
+- A pause from the lock screen stops every layer while the phone stays locked.
+- The screen stays on during a breath practice.
+- Words typed in Gratitude, Intentions, Release, or a message to us stay put when you leave the page. They are held in memory only until you save them.
+- Start Session sits directly under the frequency, on screen without scrolling.
+- Traditional pitches, chakras, and doshas say which octave you are hearing, such as "Plays near 264 Hz, one octave below 528".
+- Schumann is labeled 8 Hz, the beat it plays, with a note that Earth's figure is 7.83 Hz.
+- Begin on the Chakras tab plays the center highlighted there.
+- The volume check appears before the first sound of any kind, including soundscapes, saved mixes, and imported audio.
+
 ## 2.1.0 · December 2026
 
 - A calmer look throughout: every panel is now clear glass that lets the page's color through, in place of the navy cards. Small labels are brighter so they stay readable when a playing tone lights the page.

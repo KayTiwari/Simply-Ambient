@@ -29,6 +29,18 @@ export function comfortableCarrier(hz: number): number {
   return h;
 }
 
+// Says in words how far the played carrier sits from the pitch a preset is
+// named for. Null when they are the same note at the same height.
+export function octaveNote(namedHz: number, playedCarrier: number): string | null {
+  if (!(namedHz > 0) || !(playedCarrier > 0)) return null;
+  const octaves = Math.round(Math.log2(namedHz / playedCarrier));
+  if (octaves === 0) return null;
+  const count = Math.abs(octaves);
+  const words = ['', 'one octave', 'two octaves', 'three octaves'][count] ?? `${count} octaves`;
+  const direction = octaves > 0 ? 'below' : 'above';
+  return `Plays near ${Math.round(playedCarrier)} Hz, ${words} ${direction} ${namedHz}`;
+}
+
 // Split a beat + carrier into the (left, right) ear pair. The split must
 // round-trip exactly: carrier = Math.round((l + r) / 2) and beat = r - l must
 // reproduce the inputs. A naive round(carrier +/- beat/2) drifts by 1 Hz on

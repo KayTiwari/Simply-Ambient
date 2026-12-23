@@ -157,7 +157,10 @@ type Props = {
   doshas: Dosha[];
   activePresetId: string | null;
   onApplyChakra: (c: Chakra) => void;
+  onBeginChakra: (c: Chakra) => void;
   onApplyDosha: (d: Dosha) => void;
+  // Present when the tuned pitch plays in a different octave than its name.
+  octaveNote: string | null;
   toneIsPlaying: boolean;
   toneIsLoading: boolean;
   onTogglePlay: () => void;
@@ -166,11 +169,16 @@ type Props = {
   bandName: string;
 };
 
+// Every chakra tone holds the same theta beat; only the carrier changes.
+const CHAKRA_BEAT_HZ = 6;
+
 export default function ChakrasView({
   chakras,
   doshas,
   activePresetId,
   onApplyChakra,
+  onBeginChakra,
+  octaveNote,
   onApplyDosha,
   toneIsPlaying,
   toneIsLoading,
@@ -245,6 +253,16 @@ export default function ChakrasView({
     }).start();
   }, [reduceMotion, selectedSpectrumIndex, selectionOffset]);
 
+  // Nothing on this tab is tuned yet, so Begin will play the highlighted
+  // center. The console names it before the tap.
+  const tunedHere = chakras.some(chakra => chakra.id === activePresetId)
+    || Boolean(activePresetId?.startsWith('dosha-'));
+  const upNext = !tunedHere && !toneIsPlaying ? selectedChakra : null;
+  const handlePlayPress = () => {
+    if (upNext) onBeginChakra(upNext);
+    else onTogglePlay();
+  };
+
   const selectChakra = (chakra: Chakra) => {
     setSelectedChakraId(chakra.id);
     onApplyChakra(chakra);
@@ -269,7 +287,7 @@ export default function ChakrasView({
               <StatusStrip
                 accent={bandColor}
                 label={toneIsPlaying ? 'LISTENING' : 'READY'}
-                detail={bandName}
+                detail={upNext ? upNext.name : bandName}
                 active={toneIsPlaying}
                 pulse={toneIsPlaying}
               />
@@ -278,21 +296,23 @@ export default function ChakrasView({
             <View style={styles.consoleMainRow}>
               <View style={styles.frequencyBlock}>
                 <View style={styles.frequencyLine}>
-                  <Text style={styles.frequencyValue}>{beatHz}</Text>
+                  <Text style={styles.frequencyValue}>{upNext ? CHAKRA_BEAT_HZ : beatHz}</Text>
                   <Text style={[styles.frequencyUnit, { color: bandColor }]}>Hz</Text>
                 </View>
                 <Text style={styles.frequencyCaption}>
-                  {toneIsPlaying ? 'The selected tone is playing' : 'Choose a center below, then begin'}
+                  {upNext
+                    ? `Begin with ${upNext.name}, or choose a center below`
+                    : octaveNote ?? (toneIsPlaying ? 'Your current tone is playing' : 'Choose a center below, then begin')}
                 </Text>
               </View>
 
               <TouchableOpacity
                 activeOpacity={0.82}
                 accessibilityRole="button"
-                accessibilityLabel={toneIsPlaying ? 'Stop chakra tone' : 'Play chakra tone'}
+                accessibilityLabel={toneIsPlaying ? 'Stop chakra tone' : upNext ? `Play ${upNext.name} chakra tone` : 'Play chakra tone'}
                 accessibilityState={{ disabled: toneIsLoading }}
                 disabled={toneIsLoading}
-                onPress={onTogglePlay}
+                onPress={handlePlayPress}
                 style={[
                   styles.playButton,
                   {

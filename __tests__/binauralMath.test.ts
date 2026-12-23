@@ -8,6 +8,7 @@ import {
   atobFallback,
   nextStreakCount,
   visibleStreak,
+  octaveNote,
 } from '../lib/binauralMath';
 
 describe('splitBeatCarrier', () => {
@@ -137,5 +138,33 @@ describe('streak math', () => {
   });
   test('visible streak is 0 when last activity was older than yesterday', () => {
     expect(visibleStreak({ lastDate: longAgo, count: 7, today, yesterday })).toBe(0);
+  });
+});
+
+describe('octaveNote', () => {
+  test('names the pitch that plays and how far it moved', () => {
+    expect(octaveNote(528, 264)).toBe('Plays near 264 Hz, one octave below 528');
+    expect(octaveNote(963, 241)).toBe('Plays near 241 Hz, two octaves below 963');
+    expect(octaveNote(111, 222)).toBe('Plays near 222 Hz, one octave above 111');
+  });
+
+  test('stays quiet when the named pitch is what plays', () => {
+    expect(octaveNote(136, 136)).toBeNull();
+    // Dialed by hand, 432 really plays 432.
+    expect(octaveNote(432, 432)).toBeNull();
+  });
+
+  test('agrees with the carrier the app picks for every traditional pitch', () => {
+    for (const hz of [111, 174, 256, 285, 396, 417, 432, 444, 528, 639, 741, 852, 963]) {
+      const carrier = comfortableCarrier(hz);
+      const note = octaveNote(hz, Math.round(carrier));
+      if (carrier === hz) expect(note).toBeNull();
+      else expect(note).toContain(`Hz, ${hz / carrier === 4 ? 'two octaves' : 'one octave'}`);
+    }
+  });
+
+  test('ignores nonsense input', () => {
+    expect(octaveNote(0, 200)).toBeNull();
+    expect(octaveNote(528, 0)).toBeNull();
   });
 });
