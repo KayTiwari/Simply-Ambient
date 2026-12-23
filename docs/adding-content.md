@@ -56,7 +56,7 @@ Soundscapes stay in `App.tsx` because they tie into the audio engine. Adding one
 3. If it ships as a bundled file, add a `require('./assets/soundscapes/<file>.mp3')` entry to `BUNDLED_SOUNDSCAPES` and drop the file in `assets/soundscapes/`. Otherwise add or adapt its native synthesis path.
 4. Add the equivalent browser source to `WebSoundscapeEngine`; web playback does not use the native file/synthesis path automatically.
 5. Add a loudness entry to `SOUNDSCAPE_GAIN`, compare it against every existing layer at the same slider position, and test the transition into and out of broadband noise.
-6. Add the scene artwork case in `SoundscapeScenes.tsx`. Verify both the large active-player scene and the compact More-hub tile treatment.
+6. Add the scene artwork case in `SoundscapeScenes.tsx`. Keep the art inside the stage (the 120-unit band above the card's text) and move it with the hooks in `motion.ts`, which handle starting, stopping, seamless loops, and Reduce Motion. Verify both the large active-player scene and the compact More-hub tile treatment.
 
 Licensing: every bundled audio file needs an entry in `assets/soundscapes/ATTRIBUTION.md` with its source URL and license. Prefer CC0 or CC BY material and follow the format already in that file.
 

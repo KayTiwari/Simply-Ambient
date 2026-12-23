@@ -14,6 +14,9 @@ This file records user-facing Simply Ambient releases. Version 2.0.0 is compared
 - Begin on the Chakras tab plays the center highlighted there.
 - The volume check appears before the first sound of any kind, including soundscapes, saved mixes, and imported audio.
 - Seven new soundscapes: Rain on a Tent, Underwater, Green Noise, Singing Bowls, Wind Chimes, Cat Purr, and Tumble Dryer. That makes 24, all offline, and the new ones add nothing to the download because the app makes them as they play. The library gains a BOWLS & CHIMES section, and FANS & VENTS becomes AROUND THE HOUSE.
+- The soundscape scenes are redrawn and sit clear of the text and controls. Waves roll, the Hearth has flames, stars stay in the sky, the airplane has real windows, and the train passes hills, towns, and poles.
+- Scenes gather speed when a sound starts and settle when it stops. They used to jump back to their first frame. Fans spin up and wind down, and a new fan speed takes over in place.
+- The scenes follow the Reduce Motion setting.
 - The breathing visual keeps turning for the whole practice on the web version. It used to stop after about thirty seconds.
 
 ## 2.1.0 · December 2026
