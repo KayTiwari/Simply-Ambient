@@ -313,6 +313,7 @@ import {
   splitBeatCarrier,
   btoaFallback,
 } from './lib/binauralMath';
+import { audioClock, type CancelTimer } from './lib/audioClock';
 import { NOTIF_AFFIRMATIONS } from './lib/affirmations';
 import {
   appOwnedDocumentPickerCacheUri,
@@ -1036,6 +1037,22 @@ function buildWav(leftHz: number, rightHz: number): string {
   return bytesToBase64(new Uint8Array(buffer));
 }
 
+// Let a frame paint before heavy work. Android never runs a timeout while the
+// app is off screen, so waiting on one there would stall the next routine
+// step; with nothing to paint, skip the wait.
+function yieldToUi(): Promise<void> {
+  if (Platform.OS !== 'web' && AppState.currentState !== 'active') return Promise.resolve();
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+// Every session player drives the shared clock with its status reports, which
+// is what keeps the sleep timer, routines, and fades moving on a locked phone.
+function createSessionPlayer(source: AudioSource): AudioPlayer {
+  const player = createAudioPlayer(source);
+  try { player.addListener('playbackStatusUpdate', () => audioClock.tick()); } catch {}
+  return player;
+}
+
 async function buildStereoWav(
   seconds: number,
   sampleFn: (t: number, i: number) => [number, number],
@@ -1080,10 +1097,10 @@ async function buildStereoWav(
       rawL[i] = Math.max(-1, Math.min(1, left));
       rawR[i] = Math.max(-1, Math.min(1, right));
     }
-    if (end < total) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (end < total) await yieldToUi();
   }
 
-  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  await yieldToUi();
   let off = 44;
   for (let i = 0; i < numSamples; i++) {
     let l = rawL[i];
@@ -1996,7 +2013,7 @@ function AppContent() {
   const [affLoading, setAffLoading] = useState(false);
   const [activeRoutine, setActiveRoutine] = useState<ActiveRoutineSession | null>(null);
   const activeRoutineRef = useRef<ActiveRoutineSession | null>(null);
-  const routineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelRoutineTimerRef = useRef<CancelTimer | null>(null);
   const routineGenerationRef = useRef(0);
   const pendingRoutineRef = useRef<RoutinePathPayload | null>(null);
 
@@ -2004,13 +2021,11 @@ function AppContent() {
     activeRoutineRef.current = activeRoutine;
   }, [activeRoutine]);
 
-  useEffect(() => () => {
-    if (routineTimerRef.current) clearTimeout(routineTimerRef.current);
-  }, []);
+  useEffect(() => () => { cancelRoutineTimerRef.current?.(); }, []);
 
   // Sleep timer
   const [sleepMinutes, setSleepMinutes] = useState(0);
-  const sleepTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelSleepTimerRef = useRef<CancelTimer | null>(null);
   const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
 
   // Per-session audio-safety acknowledgement. Resets on cold start so users
@@ -2103,50 +2118,33 @@ function AppContent() {
   // listener stops and starts again by hand, and the mini player shows the
   // time left; only a full stop, a routine, or a wipe clears it.
   function setSleepTimer(minutes: number) {
-    if (sleepTimeoutRef.current) {
-      clearTimeout(sleepTimeoutRef.current);
-      sleepTimeoutRef.current = null;
-    }
+    cancelSleepTimerRef.current?.();
+    cancelSleepTimerRef.current = null;
     setSleepMinutes(minutes);
     if (minutes > 0) {
       setSleepEndsAt(Date.now() + minutes * 60 * 1000);
-      sleepTimeoutRef.current = setTimeout(() => {
-        sleepTimeoutRef.current = null;
+      cancelSleepTimerRef.current = audioClock.after(minutes * 60 * 1000, () => {
+        cancelSleepTimerRef.current = null;
         setSleepMinutes(0);
         setSleepEndsAt(null);
-        fadeOutSession();
-      }, minutes * 60 * 1000);
+        fadeOutSessionRef.current();
+      });
     } else {
       setSleepEndsAt(null);
     }
   }
 
   // Cancel sleep timer when component unmounts.
-  useEffect(() => () => {
-    if (sleepTimeoutRef.current) clearTimeout(sleepTimeoutRef.current);
-  }, []);
+  useEffect(() => () => { cancelSleepTimerRef.current?.(); }, []);
 
-  // The sleep timeout above is a JS timer, and Android Doze can defer those
-  // for hours once the screen is off. sleepEndsAt is the source of truth:
-  // whenever the app returns to the foreground, reconcile against the wall
-  // clock and stop playback if the deadline passed while we were dozing.
-  const sleepEndsAtRef = useRef<number | null>(null);
-  useEffect(() => { sleepEndsAtRef.current = sleepEndsAt; }, [sleepEndsAt]);
   const fadeOutSessionRef = useRef<() => void>(() => {});
   useEffect(() => { fadeOutSessionRef.current = fadeOutSession; });
+
+  // Anything that came due while the app was away and silent (no audio
+  // reports to drive the clock) settles the moment it returns.
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => {
-      if (s !== 'active') return;
-      const endsAt = sleepEndsAtRef.current;
-      if (endsAt && Date.now() >= endsAt) {
-        if (sleepTimeoutRef.current) {
-          clearTimeout(sleepTimeoutRef.current);
-          sleepTimeoutRef.current = null;
-        }
-        setSleepMinutes(0);
-        setSleepEndsAt(null);
-        fadeOutSessionRef.current();
-      }
+      if (s === 'active') audioClock.tick();
     });
     return () => sub.remove();
   }, []);
@@ -2156,7 +2154,7 @@ function AppContent() {
   // a time: the tone while it plays, otherwise the soundscape.
   const lockScreenPlayerRef = useRef<AudioPlayer | null>(null);
   const lockScreenSubRef = useRef<{ remove(): void } | null>(null);
-  const externalPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelExternalPauseRef = useRef<CancelTimer | null>(null);
   const tonePlayGenRef = useRef(0);
   const pendingToneWritesRef = useRef(new Set<Promise<void>>());
   const bgPlayerRef = useRef<AudioPlayer | null>(null);
@@ -2187,27 +2185,24 @@ function AppContent() {
   }, [leftHz, rightHz, isTonePlaying, isSoundscapePlaying, isBgPlaying, hasAffirmation]);
 
   // Listening for five minutes or more marks the day as practiced. The timer
-  // logs it mid-session; the stop path re-checks by wall clock in case Doze
-  // deferred the timer while the screen was off.
+  // logs it mid-session; the stop path re-checks by wall clock.
   const LISTEN_PRACTICE_MS = 5 * 60 * 1000;
   const listenStartedAtRef = useRef<number | null>(null);
-  const listenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelListenTimerRef = useRef<CancelTimer | null>(null);
   const anyAudioPlaying = isTonePlaying || isSoundscapePlaying;
   useEffect(() => {
     if (anyAudioPlaying) {
       if (listenStartedAtRef.current == null) {
         listenStartedAtRef.current = Date.now();
-        listenTimerRef.current = setTimeout(() => {
-          listenTimerRef.current = null;
+        cancelListenTimerRef.current = audioClock.after(LISTEN_PRACTICE_MS, () => {
+          cancelListenTimerRef.current = null;
           logPractice('listen').catch(() => {});
-        }, LISTEN_PRACTICE_MS);
+        });
       }
       return;
     }
-    if (listenTimerRef.current) {
-      clearTimeout(listenTimerRef.current);
-      listenTimerRef.current = null;
-    }
+    cancelListenTimerRef.current?.();
+    cancelListenTimerRef.current = null;
     const startedAt = listenStartedAtRef.current;
     listenStartedAtRef.current = null;
     if (startedAt != null && Date.now() - startedAt >= LISTEN_PRACTICE_MS) {
@@ -2321,7 +2316,7 @@ function AppContent() {
       }
 
       // Yield so the UI can update before we synthesize.
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await yieldToUi();
       const base64 = buildWav(clampHz(l), clampHz(r));
       if (myGen !== tonePlayGenRef.current) return;
 
@@ -2348,12 +2343,12 @@ function AppContent() {
           // If replace is unavailable, hard-reset.
           try { existing.release(); } catch {}
           try { existing.remove?.(); } catch {}
-          tonePlayerRef.current = createAudioPlayer(source);
+          tonePlayerRef.current = createSessionPlayer(source);
           tonePlayerRef.current.loop = true;
           tonePlayerRef.current.volume = toneVolumeRef.current;
         }
       } else {
-        const p = createAudioPlayer(source);
+        const p = createSessionPlayer(source);
         p.loop = true;
         p.volume = toneVolumeRef.current;
         tonePlayerRef.current = p;
@@ -2378,12 +2373,10 @@ function AppContent() {
   }
 
   function clearRoutineSchedule() {
-    if (!activeRoutineRef.current && !pendingRoutineRef.current && !routineTimerRef.current) return;
+    if (!activeRoutineRef.current && !pendingRoutineRef.current && !cancelRoutineTimerRef.current) return;
     routineGenerationRef.current += 1;
-    if (routineTimerRef.current) {
-      clearTimeout(routineTimerRef.current);
-      routineTimerRef.current = null;
-    }
+    cancelRoutineTimerRef.current?.();
+    cancelRoutineTimerRef.current = null;
     activeRoutineRef.current = null;
     setActiveRoutine(null);
     pendingRoutineRef.current = null;
@@ -2480,17 +2473,17 @@ function AppContent() {
       applyRoutineStep(steps[nextStepIndex]);
     }
 
-    if (routineTimerRef.current) clearTimeout(routineTimerRef.current);
-    routineTimerRef.current = setTimeout(() => {
-      routineTimerRef.current = null;
+    cancelRoutineTimerRef.current?.();
+    cancelRoutineTimerRef.current = audioClock.after(Math.max(50, stepEndsAt - Date.now()), () => {
+      cancelRoutineTimerRef.current = null;
       syncRoutineToClock(path, startedAt, generation);
-    }, Math.max(50, stepEndsAt - Date.now()));
+    });
   }
 
   function beginRoutine(path: RoutinePathPayload) {
     if (!path.steps.length) return;
-    if (routineTimerRef.current) clearTimeout(routineTimerRef.current);
-    routineTimerRef.current = null;
+    cancelRoutineTimerRef.current?.();
+    cancelRoutineTimerRef.current = null;
     routineGenerationRef.current += 1;
     const generation = routineGenerationRef.current;
     pendingRoutineRef.current = null;
@@ -2598,30 +2591,34 @@ function AppContent() {
 
   // Sleep-timer fade length shared by the native players and the web engines.
   const SLEEP_FADE_MS = 2500;
+  // With the screen locked a fade can only step as often as the players
+  // report, about twice a second, so it runs longer to keep each step small.
+  const LOCKED_SLEEP_FADE_MS = 10000;
 
-  function fadeNativePlayer(player: AudioPlayer | null, target: number, durationMs = SLEEP_FADE_MS) {
+  function fadeNativePlayer(
+    player: AudioPlayer | null,
+    target: number,
+    durationMs = SLEEP_FADE_MS,
+    stillWanted: () => boolean = () => true,
+  ) {
     if (!player) return Promise.resolve();
     const start = typeof player.volume === 'number' ? player.volume : 1;
-    const steps = 18;
-    let step = 0;
-    return new Promise<void>(resolve => {
-      const interval = setInterval(() => {
-        step += 1;
-        const p = step / steps;
-        try { player.volume = start + (target - start) * p; } catch {}
-        if (step >= steps) {
-          clearInterval(interval);
-          resolve();
-        }
-      }, Math.max(16, durationMs / steps));
-    });
+    return audioClock.ramp(durationMs, progress => {
+      if (!stillWanted()) return;
+      try { player.volume = start + (target - start) * progress; } catch {}
+    }, Math.max(16, durationMs / 18));
   }
 
   async function fadeOutSession() {
     const tone = tonePlayerRef.current;
     const bg = bgPlayerRef.current;
     const soundscape = soundscapePlayerRef.current;
-    // Both callers are sleep-timer completions, so a playing tone here means
+    // Stopping or restarting a lane mid-fade takes it back from this ending.
+    const toneGen = tonePlayGenRef.current;
+    const soundscapeGen = soundscapePlayGenRef.current;
+    const toneIsOurs = () => tonePlayGenRef.current === toneGen;
+    const soundscapeIsOurs = () => soundscapePlayGenRef.current === soundscapeGen;
+    // The only caller is the sleep timer, so a playing tone here means
     // the user listened through a whole timed session. Never prompts for a
     // review here (they may be asleep); it only feeds the gate counters.
     if (stateRef.current.isTonePlaying) recordSessionCompleted().catch(() => {});
@@ -2639,19 +2636,20 @@ function AppContent() {
       // before teardown, which ended the gentle fade with a burst of noise.
       webToneRef.current?.setVolume(toneVolumeRef.current);
     } else {
+      const fadeMs = AppState.currentState === 'active' ? SLEEP_FADE_MS : LOCKED_SLEEP_FADE_MS;
       await Promise.all([
-        fadeNativePlayer(tone, 0),
-        fadeNativePlayer(bg, 0),
-        fadeNativePlayer(soundscape, 0),
+        fadeNativePlayer(tone, 0, fadeMs, toneIsOurs),
+        fadeNativePlayer(bg, 0, fadeMs),
+        fadeNativePlayer(soundscape, 0, fadeMs, soundscapeIsOurs),
       ]);
-      if (tone) stopTones();
+      if (tone && toneIsOurs()) stopTones();
     }
     if (bg) {
       try { bg.pause(); } catch {}
       try { bg.volume = bgVolume; } catch {}
       setIsBgPlaying(false);
     }
-    if (soundscape) {
+    if (soundscape && soundscapeIsOurs()) {
       try { soundscape.pause(); } catch {}
       try { soundscape.volume = soundscapeVolumeRef.current; } catch {}
       setIsSoundscapePlaying(false);
@@ -2894,10 +2892,8 @@ function AppContent() {
     if (!player || lockScreenPlayerRef.current !== player) return;
     try { lockScreenSubRef.current?.remove(); } catch {}
     lockScreenSubRef.current = null;
-    if (externalPauseTimerRef.current) {
-      clearTimeout(externalPauseTimerRef.current);
-      externalPauseTimerRef.current = null;
-    }
+    cancelExternalPauseRef.current?.();
+    cancelExternalPauseRef.current = null;
     try { player.clearLockScreenControls(); } catch {}
     lockScreenPlayerRef.current = null;
   }
@@ -2967,24 +2963,22 @@ function AppContent() {
       lockScreenSubRef.current = primary.addListener('playbackStatusUpdate', status => {
         if (lockScreenPlayerRef.current !== primary) return;
         if (status.playing) {
-          if (externalPauseTimerRef.current) {
-            clearTimeout(externalPauseTimerRef.current);
-            externalPauseTimerRef.current = null;
-          }
+          cancelExternalPauseRef.current?.();
+          cancelExternalPauseRef.current = null;
           return;
         }
         // A pause the app did not ask for: lock screen, headphone button, or
         // another app taking audio focus. Source swaps also pause briefly, so
         // wait and confirm the player is still stopped before mirroring it.
-        if (externalPauseTimerRef.current) return;
-        externalPauseTimerRef.current = setTimeout(() => {
-          externalPauseTimerRef.current = null;
+        if (cancelExternalPauseRef.current) return;
+        cancelExternalPauseRef.current = audioClock.after(1200, () => {
+          cancelExternalPauseRef.current = null;
           if (lockScreenPlayerRef.current !== primary) return;
           let stillPaused = true;
           try { stillPaused = !primary.playing; } catch {}
           if (!stillPaused) return;
           mirrorExternalPause();
-        }, 1200);
+        });
       });
     } catch {}
     // A player adopted while it is already paused from outside sends no
@@ -2992,14 +2986,14 @@ function AppContent() {
     // it and the lane would read as playing while silent. Check once after
     // the same settle time. Loading and buffering also report "not playing",
     // so only a loaded, idle player counts.
-    if (!externalPauseTimerRef.current) {
-      externalPauseTimerRef.current = setTimeout(() => {
-        externalPauseTimerRef.current = null;
+    if (!cancelExternalPauseRef.current) {
+      cancelExternalPauseRef.current = audioClock.after(1200, () => {
+        cancelExternalPauseRef.current = null;
         if (lockScreenPlayerRef.current !== primary) return;
         let silent = false;
         try { silent = primary.isLoaded && !primary.isBuffering && !primary.playing; } catch {}
         if (silent) mirrorExternalPause();
-      }, 1200);
+      });
     }
   }, [isTonePlaying, isSoundscapePlaying, activeRoutine, displayBandName, beat, activeSoundscape, soundscapePlayerEpoch]);
 
@@ -3073,7 +3067,7 @@ function AppContent() {
       return;
     }
     if (!bgPlayerRef.current) {
-      const p = createAudioPlayer({ uri: bgUri });
+      const p = createSessionPlayer({ uri: bgUri });
       p.loop = true;
       p.volume = bgVolume;
       bgPlayerRef.current = p;
@@ -3155,7 +3149,7 @@ function AppContent() {
       const target = effectiveSoundscapeVolume(id, soundscapeVolumeRef.current);
       const current = soundscapePlayerRef.current;
       if (!current || soundscapeSourceKeyRef.current !== sourceKey) {
-        const p = createAudioPlayer(source);
+        const p = createSessionPlayer(source);
         p.loop = true;
         soundscapePlayerRef.current = p;
         soundscapeSourceKeyRef.current = sourceKey;

@@ -24,10 +24,18 @@ catches types and content invariants; everything below needs eyes and ears.
 - [ ] Compare all 17 soundscapes at the same app/system volume. White and Pink
       Noise never jump in level, and Night Breeze, Summer Night, Airplane Cabin,
       and Night Train remain audible without a sudden boost.
-- [ ] Set a 5-minute sleep timer, background the app, screen off; audio fades
-      out on schedule (Doze reconciliation on return to foreground).
-- [ ] Audio-safety volume reminder appears before the first Play of each cold
-      start, and only then.
+- [ ] Set a 5-minute sleep timer, lock the phone, and leave it locked; audio
+      fades out over about ten seconds at five minutes without a wake-up.
+      Repeat with a soundscape alone and with imported audio alone.
+- [ ] Start Morning Focus and lock the phone; the tone changes to Alpha at five
+      minutes and stops at fifteen while the phone stays locked.
+- [ ] Play a tone with a soundscape, lock the phone, and pause from the lock
+      screen; the soundscape stops within about two seconds.
+- [ ] Start a breath practice and leave the phone alone; the screen stays on
+      until the practice ends, then sleeps as usual.
+- [ ] Audio-safety volume reminder appears before the first sound of each cold
+      start (tone, soundscape, saved mix, routine, or imported audio), and only
+      then.
 - [ ] On first play and later plays, the miniplayer has the same opacity and
       blurs cards or controls moving behind it.
 

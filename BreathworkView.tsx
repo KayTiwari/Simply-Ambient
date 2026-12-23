@@ -14,6 +14,7 @@ import Svg, { Circle, Ellipse, G, Line, Polygon } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import * as FileSystem from 'expo-file-system/legacy';
 import { buildCueWav } from './lib/binauralMath';
@@ -413,6 +414,7 @@ function phaseTick() {
 // A session ended by hand still counts toward the practice calendar once it
 // has run this long. Endless is the default length for most techniques, so
 // without this most breath practice would never be logged.
+const KEEP_AWAKE_TAG = 'breath-practice';
 const BREATH_PRACTICE_MIN_MS = 60 * 1000;
 
 function BreathSession({
@@ -721,6 +723,14 @@ function BreathSession({
       }
     };
   }, [playing, technique, breath]);
+
+  // Keep the screen on while a practice runs. The pacing lives on screen, and
+  // Android pauses the phase timers once the phone locks itself.
+  useEffect(() => {
+    if (!playing) return;
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    return () => { deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {}); };
+  }, [playing]);
 
   // "Complete" shows briefly, then the session settles back to Ready.
   useEffect(() => {
