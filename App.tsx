@@ -51,6 +51,12 @@ import {
   WaveSquare,
   WaveSine,
   WaveTriangle,
+  WaveSawtooth,
+  Tent,
+  FishSimple,
+  Cat,
+  Bell,
+  WashingMachine,
   Wind,
   MoonStars,
   CloudLightning,
@@ -326,6 +332,7 @@ import { recordAppOpen, recordSessionCompleted } from './lib/rateApp';
 import { CHAKRAS, DOSHAS, ZODIAC, type BandKey, type Chakra, type Dosha, type Zodiac } from './lib/content';
 import {
   createSoundscapeVoice,
+  soundscapeLoopIsTonal,
   soundscapeLoopSeconds,
   seededNoise,
   isFanSoundscape,
@@ -661,8 +668,11 @@ const SOUNDSCAPES: Soundscape[] = [
   { id: 'white',  name: 'White Noise',    blurb: 'Even masking for busy rooms and brittle silence.',          color: '#FFFFFF', Icon: WaveSquare },
   { id: 'pink',   name: 'Pink Noise',     blurb: 'Softer masking with less edge than white noise.',           color: '#E0BFCB',   Icon: WaveSine },
   { id: 'brown',  name: 'Brown Noise',    blurb: 'Low, dense, and grounding for a heavy nervous system.',     color: '#8A6B4A',   Icon: WaveTriangle },
+  { id: 'green',  name: 'Green Noise',    blurb: 'The middle of the range, with the hiss and rumble taken out.', color: '#93C08B', Icon: WaveSawtooth },
   { id: 'breeze', name: 'Night Breeze',   blurb: 'A soft, low-passed current that rises and settles slowly.',  color: '#A7C7C1',   Icon: Wind },
   { id: 'night',  name: 'Summer Night',   blurb: 'Quiet night air with crickets softened into the distance.', color: '#AFA6DA',   Icon: MoonStars },
+  { id: 'tent',   name: 'Rain on a Tent', blurb: 'Soft taps on canvas overhead, with the open rain outside.',  color: '#B9B58C',   Icon: Tent },
+  { id: 'underwater', name: 'Underwater', blurb: 'Deep, muffled water with a few bubbles drifting past.',      color: '#6FA8CF',   Icon: FishSimple },
   { id: 'thunder', name: 'Distant Thunder', blurb: 'A misty rain bed with low rumbles far beyond the room.',   color: '#8897B8',   Icon: CloudLightning },
   { id: 'cabin',  name: 'Airplane Cabin', blurb: 'Steady low cabin air for private focus while everything moves.', color: '#9FB4C7', Icon: AirplaneTilt },
   { id: 'train',  name: 'Night Train',    blurb: 'Muted rail sway and low motion for a slow journey inward.',  color: '#B3A2C2',   Icon: Train },
@@ -670,6 +680,10 @@ const SOUNDSCAPES: Soundscape[] = [
   { id: 'ceilingfan', name: 'Ceiling Fan', blurb: 'Slow blades overhead, a soft whoosh passing side to side.', color: '#C4B39A',  Icon: Aperture },
   { id: 'deskfan', name: 'Desk Fan',      blurb: 'A small oscillating fan sweeping the room and back.',        color: '#9FC2B8',   Icon: Target },
   { id: 'vent',   name: 'Vent Hum',       blurb: 'Duct air and mains hum, the sound of an empty building.',    color: '#B0A8B9',   Icon: Rows },
+  { id: 'dryer',  name: 'Tumble Dryer',   blurb: 'Warm, slow turning, with soft clothes landing each time round.', color: '#D0A99A', Icon: WashingMachine },
+  { id: 'purr',   name: 'Cat Purr',       blurb: 'A cat asleep beside you, purring in and out with each breath.', color: '#DDB089',  Icon: Cat },
+  { id: 'bowls',  name: 'Singing Bowls',  blurb: 'Three low bowls, struck slowly and left to ring.',           color: '#D9BE7C',   Icon: Bell },
+  { id: 'chimes', name: 'Wind Chimes',    blurb: 'Loose notes on a porch breeze, with long rests between.',    color: '#A9C6E0',   Icon: MusicNotes },
 ];
 
 // Fan scenes take the speed setting; every other scene ignores it, so only
@@ -710,6 +724,14 @@ const SOUNDSCAPE_GAIN: Record<SoundscapeKey, number> = {
   ceilingfan: 0.60,
   deskfan: 1,
   vent: 0.72,
+  // Crafted voices, matched near -34.5 LUFS like the recordings above.
+  green: 0.085,
+  tent: 0.27,
+  underwater: 0.17,
+  dryer: 0.35,
+  purr: 0.285,
+  bowls: 0.21,
+  chimes: 0.34,
 };
 
 function effectiveSoundscapeVolume(kind: SoundscapeKey, volume: number) {
@@ -1058,6 +1080,7 @@ function createSessionPlayer(source: AudioSource): AudioPlayer {
 async function buildStereoWav(
   seconds: number,
   sampleFn: (t: number, i: number) => [number, number],
+  tonalLoop = false,
 ): Promise<string> {
   const sampleRate = 44100;
   const numSamples = Math.floor(sampleRate * seconds);
@@ -1109,8 +1132,8 @@ async function buildStereoWav(
     let r = rawR[i];
     if (i < fadeSamples) {
       const a = ((i + 1) / (fadeSamples + 1)) * (Math.PI / 2);
-      const inW = Math.sin(a);
-      const outW = Math.cos(a);
+      const inW = tonalLoop ? a / (Math.PI / 2) : Math.sin(a);
+      const outW = tonalLoop ? 1 - inW : Math.cos(a);
       l = rawL[i] * inW + rawL[numSamples + i] * outW;
       r = rawR[i] * inW + rawR[numSamples + i] * outW;
     }
@@ -1124,7 +1147,7 @@ function buildSoundscapeWav(kind: SoundscapeKey, speed: FanSpeed): Promise<strin
   // The voice lives in lib/soundscapeSynth so the web engine plays the same
   // generator live; here it is rendered into a loop of the scene's length.
   const voice = createSoundscapeVoice(kind, { speed });
-  return buildStereoWav(soundscapeLoopSeconds(kind), (t, i) => voice.next(t, i));
+  return buildStereoWav(soundscapeLoopSeconds(kind), (t, i) => voice.next(t, i), soundscapeLoopIsTonal(kind));
 }
 
 // ---------------------------------------------------------------------------
@@ -1355,7 +1378,7 @@ class WebSoundscapeEngine {
         this.outgoingIndex = this.index;
         this.crossfade = 0;
       }
-      this.voice = createSoundscapeVoice(kind, { seed: 421337, speed });
+      this.voice = createSoundscapeVoice(kind, { seed: 421337, speed, sampleRate: ctx.sampleRate });
       this.voiceKey = voiceKey;
       this.phase = 0;
       this.index = 0;
@@ -1499,7 +1522,7 @@ class WebSoundscapeEngine {
 
   private nextSample(sampleRate: number): [number, number] {
     if (!this.voice) {
-      this.voice = createSoundscapeVoice(this.kind, { seed: 421337 });
+      this.voice = createSoundscapeVoice(this.kind, { seed: 421337, sampleRate });
       this.voiceKey = soundscapeSourceKey(this.kind, DEFAULT_FAN_SPEED);
       this.voiceGain = SOUNDSCAPE_GAIN[this.kind];
     }

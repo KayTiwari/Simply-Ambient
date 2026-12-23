@@ -13,6 +13,7 @@ This file records user-facing Simply Ambient releases. Version 2.0.0 is compared
 - Schumann is labeled 8 Hz, the beat it plays, with a note that Earth's figure is 7.83 Hz.
 - Begin on the Chakras tab plays the center highlighted there.
 - The volume check appears before the first sound of any kind, including soundscapes, saved mixes, and imported audio.
+- Seven new soundscapes: Rain on a Tent, Underwater, Green Noise, Singing Bowls, Wind Chimes, Cat Purr, and Tumble Dryer. That makes 24, all offline, and the new ones add nothing to the download because the app makes them as they play. The library gains a BOWLS & CHIMES section, and FANS & VENTS becomes AROUND THE HOUSE.
 - The breathing visual keeps turning for the whole practice on the web version. It used to stop after about thirty seconds.
 
 ## 2.1.0 · December 2026

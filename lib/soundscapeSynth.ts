@@ -8,6 +8,13 @@
 // in a voice completes a whole number of cycles within its loop length, so a
 // rendered loop wraps without a phase jump.
 
+import {
+  CRAFTED_LOOP_SECONDS,
+  createCraftedVoice,
+  isCraftedSoundscape,
+  type CraftedKey,
+} from './craftedVoices';
+
 export type SoundscapeKey =
   | 'rain'
   | 'ocean'
@@ -25,7 +32,8 @@ export type SoundscapeKey =
   | 'boxfan'
   | 'ceilingfan'
   | 'deskfan'
-  | 'vent';
+  | 'vent'
+  | CraftedKey;
 
 export type FanSpeed = 'low' | 'medium' | 'high';
 export const FAN_SPEEDS: readonly FanSpeed[] = ['low', 'medium', 'high'];
@@ -50,6 +58,7 @@ export const NIGHT_CRICKET_LOOP_SECONDS = 16;
 // Loop length rendered on native. The web engine runs the same voice without
 // a loop, so these only need to hold the whole-cycle rule above.
 export function soundscapeLoopSeconds(kind: SoundscapeKey): number {
+  if (isCraftedSoundscape(kind)) return CRAFTED_LOOP_SECONDS[kind];
   switch (kind) {
     case 'thunder': return 12;
     case 'night': return NIGHT_CRICKET_LOOP_SECONDS;
@@ -64,6 +73,14 @@ export function soundscapeLoopSeconds(kind: SoundscapeKey): number {
     case 'deskfan': return DESK_FAN_SWEEP_SECONDS;
     default: return 2;
   }
+}
+
+// How the native renderer joins the end of a loop to its start. Noise on
+// either side of the join is unrelated, so it needs an equal-power blend. A
+// ring that carries across the join is the same wave on both sides, and that
+// blend would bump it up by 3 dB, so those scenes take a plain linear one.
+export function soundscapeLoopIsTonal(kind: SoundscapeKey): boolean {
+  return kind === 'bowls' || kind === 'chimes';
 }
 
 export function seededNoise(seed: number) {
@@ -203,10 +220,15 @@ export type SoundscapeVoice = {
 export type VoiceOptions = {
   seed?: number;
   speed?: FanSpeed;
+  // The rate the voice is played at. Only the crafted voices need it.
+  sampleRate?: number;
 };
 
 export function createSoundscapeVoice(kind: SoundscapeKey, options: VoiceOptions = {}): SoundscapeVoice {
   const rnd = seededNoise(options.seed ?? soundscapeSeed(kind));
+  if (isCraftedSoundscape(kind)) {
+    return createCraftedVoice(kind, rnd, options.sampleRate ?? SOUNDSCAPE_SAMPLE_RATE);
+  }
   const speed = options.speed ?? DEFAULT_FAN_SPEED;
   const twoPi = Math.PI * 2;
   let pink = 0;

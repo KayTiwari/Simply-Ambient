@@ -1,6 +1,7 @@
 import {
   createSoundscapeVoice,
   soundscapeLoopSeconds,
+  soundscapeLoopIsTonal,
   fanProfile,
   isFanSoundscape,
   isFanSpeed,
@@ -10,12 +11,15 @@ import {
   type SoundscapeKey,
   type FanSpeed,
 } from '../lib/soundscapeSynth';
+import { BOWL_STRIKES, CHIME_STRIKES, CRAFTED_LOOP_SECONDS, PURR_BREATHS, isCraftedSoundscape } from '../lib/craftedVoices';
 
 const ALL_KEYS: SoundscapeKey[] = [
   'rain', 'ocean', 'forest', 'stream', 'fire', 'white', 'pink', 'brown',
   'breeze', 'night', 'thunder', 'cabin', 'train',
   'boxfan', 'ceilingfan', 'deskfan', 'vent',
+  'green', 'tent', 'underwater', 'bowls', 'chimes', 'purr', 'dryer',
 ];
+const CRAFTED = ALL_KEYS.filter(isCraftedSoundscape);
 const FAN_KEYS = ['boxfan', 'ceilingfan', 'deskfan'] as const;
 
 // Mirrors SOUNDSCAPE_GAIN in App.tsx for the generated scenes under test.
@@ -110,5 +114,78 @@ describe('soundscape voices', () => {
     expect(isFanSpeed('high')).toBe(true);
     expect(isFanSpeed('turbo')).toBe(false);
     expect(isFanSpeed(null)).toBe(false);
+  });
+});
+
+describe('crafted voices', () => {
+  // A full pass of the loop, and the start of the next one.
+  function pass(kind: SoundscapeKey, sampleRate: number, seconds: number, from = 0): number[] {
+    const voice = createSoundscapeVoice(kind, { sampleRate });
+    const out: number[] = [];
+    const start = Math.floor(from * sampleRate);
+    const end = Math.floor((from + seconds) * sampleRate);
+    for (let i = 0; i < end; i++) {
+      const [l] = voice.next(i / sampleRate, i);
+      if (i >= start) out.push(l);
+    }
+    return out;
+  }
+  const rms = (list: number[]) => Math.sqrt(list.reduce((sum, x) => sum + x * x, 0) / list.length);
+  // A low rate keeps whole-loop checks quick; the voices take any rate.
+  const RATE = 12000;
+
+  it('covers all seven and stays inside the peak guard for a whole loop', () => {
+    expect(CRAFTED).toHaveLength(7);
+    for (const kind of CRAFTED) {
+      // At the real rate: noise through a fixed band is louder at a low one.
+      expect(render(kind, soundscapeLoopSeconds(kind)).peak).toBeLessThan(0.82);
+    }
+  });
+
+  it('a bowl still ringing at the end of the loop is already ringing at its start', () => {
+    for (const kind of ['bowls', 'chimes'] as const) {
+      expect(soundscapeLoopIsTonal(kind)).toBe(true);
+      const loop = CRAFTED_LOOP_SECONDS[kind];
+      const first = pass(kind, RATE, 0.25);
+      const second = pass(kind, RATE, 0.25, loop);
+      expect(rms(first) / rms(second)).toBeGreaterThan(0.85);
+      expect(rms(first) / rms(second)).toBeLessThan(1.18);
+    }
+  });
+
+  it('a strike grows out of the ring with no click', () => {
+    const bowls = pass('bowls', 44100, 1.1);
+    let step = 0;
+    for (let i = 1; i < bowls.length; i++) step = Math.max(step, Math.abs(bowls[i] - bowls[i - 1]));
+    expect(step).toBeLessThan(0.05);
+  });
+
+  it('every timetable is in order and finishes inside its loop', () => {
+    const ordered = (list: readonly number[]) => list.every((x, i) => i === 0 || x > list[i - 1]);
+    expect(ordered(BOWL_STRIKES.map(s => s.at))).toBe(true);
+    expect(ordered(CHIME_STRIKES.map(s => s.at))).toBe(true);
+    expect(ordered(PURR_BREATHS.flatMap(([start, end]) => [start, end]))).toBe(true);
+    expect(PURR_BREATHS[PURR_BREATHS.length - 1][1]).toBeLessThan(CRAFTED_LOOP_SECONDS.purr);
+  });
+
+  it('the purr hushes between breaths without going silent', () => {
+    const [, end] = PURR_BREATHS[0];
+    const [next] = PURR_BREATHS[1];
+    const gap = rms(pass('purr', RATE, (next - end) * 0.5, end + (next - end) * 0.25));
+    const breath = rms(pass('purr', RATE, 0.6, PURR_BREATHS[1][0] + 0.5));
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(breath / 8);
+  });
+
+  it('keeps its pitch at the web audio rate', () => {
+    // Count upward zero crossings of the first bowl once its overtones fade.
+    const pitch = (sampleRate: number) => {
+      const tail = pass('bowls', sampleRate, 1, 4.6);
+      let turns = 0;
+      for (let i = 1; i < tail.length; i++) if (tail[i - 1] < 0 && tail[i] >= 0) turns++;
+      return turns;
+    };
+    // Played at the wrong rate it would be about 13 turns out.
+    expect(Math.abs(pitch(44100) - pitch(48000))).toBeLessThanOrEqual(6);
   });
 });

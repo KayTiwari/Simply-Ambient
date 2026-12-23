@@ -2,7 +2,7 @@
 
 > A calm, private space for sound, breath, and daily reflection.
 
-Simply Ambient is a mobile-first ambient wellness studio built with React Native and Expo. It combines a real-time binaural frequency generator, 17 offline soundscapes, guided breathing, auto-advancing listening routines, chakra references, live horoscope readings, tarot, and local-first reflection tools in one fluid interface.
+Simply Ambient is a mobile-first ambient wellness studio built with React Native and Expo. It combines a real-time binaural frequency generator, 24 offline soundscapes, guided breathing, auto-advancing listening routines, chakra references, live horoscope readings, tarot, and local-first reflection tools in one fluid interface.
 
 **Current release:** 2.1.0, live on [Google Play](https://play.google.com/store/apps/details?id=com.likechess.simplyambient)
 **Also available:** [playable web build](https://binaural.vercel.app)

@@ -3442,7 +3442,7 @@ const ROADMAP: Array<{
     phase: 'SHIPPED',
     shipped: true,
     items: [
-      { title: 'Built-in soundscapes', blurb: 'Seventeen offline layers, including rain, thunder, forest, travel hum, and steady noise.' },
+      { title: 'Built-in soundscapes', blurb: 'Twenty-four offline layers, including rain, thunder, singing bowls, travel hum, and steady noise.' },
       { title: 'Listening paths', blurb: 'Morning Focus, Evening Wind-down, and Deep Sleep now advance through their tones automatically.' },
       { title: 'Eyes-closed breath cues', blurb: 'Optional inhale, hold, and exhale tones make the practice possible without watching the screen.' },
       { title: 'Tarot spreads and lunar countdowns', blurb: 'Draw richer spreads and see which major moon phase comes next.' },
@@ -5081,12 +5081,14 @@ function SoundscapesPage({
   const activeName = activeSoundscape?.name ?? 'No layer selected';
   const heroAccent = solidAccent(activeSoundscape?.color ?? '#8FB8DE');
 
-  // Three families, rendered under their own section labels.
-  const NATURE_IDS = ['rain', 'ocean', 'forest', 'stream', 'fire', 'breeze', 'night', 'thunder'];
-  const MACHINE_IDS = ['boxfan', 'ceilingfan', 'deskfan', 'vent'];
+  // Four families, rendered under their own section labels.
+  const NATURE_IDS = ['rain', 'ocean', 'forest', 'stream', 'fire', 'breeze', 'night', 'thunder', 'tent', 'underwater'];
+  const HOUSE_IDS = ['boxfan', 'ceilingfan', 'deskfan', 'vent', 'dryer', 'purr'];
+  const RINGING_IDS = ['bowls', 'chimes'];
   const natureScapes = soundscapes.filter(s => NATURE_IDS.includes(s.id));
-  const machineScapes = soundscapes.filter(s => MACHINE_IDS.includes(s.id));
-  const steadyScapes = soundscapes.filter(s => !NATURE_IDS.includes(s.id) && !MACHINE_IDS.includes(s.id));
+  const houseScapes = soundscapes.filter(s => HOUSE_IDS.includes(s.id));
+  const ringingScapes = soundscapes.filter(s => RINGING_IDS.includes(s.id));
+  const steadyScapes = soundscapes.filter(s => ![...NATURE_IDS, ...HOUSE_IDS, ...RINGING_IDS].includes(s.id));
   const activeIsFan = activeSoundscapeId != null && isFanSoundscape(activeSoundscapeId);
   // The thumb and label follow the finger; App state behind them is throttled.
   const [liveVolume, setLiveVolume] = useState<number | null>(null);
@@ -5240,11 +5242,14 @@ function SoundscapesPage({
         <Text style={styles.sectionLabel}>STEADY & RHYTHMIC</Text>
         <View style={styles.soundscapeGrid}>{steadyScapes.map(renderCard)}</View>
 
-        <Text style={styles.sectionLabel}>FANS & VENTS</Text>
+        <Text style={styles.sectionLabel}>BOWLS & CHIMES</Text>
+        <View style={styles.soundscapeGrid}>{ringingScapes.map(renderCard)}</View>
+
+        <Text style={styles.sectionLabel}>AROUND THE HOUSE</Text>
         <Text style={styles.sectionSub}>
-          Mechanical air for sleep and focus. Fans take a speed setting from the player above.
+          Household sound for sleep and focus. Fans take a speed setting from the player above.
         </Text>
-        <View style={styles.soundscapeGrid}>{machineScapes.map(renderCard)}</View>
+        <View style={styles.soundscapeGrid}>{houseScapes.map(renderCard)}</View>
       </StickySubpageScroll>
     </AmbientPageShell>
   );
