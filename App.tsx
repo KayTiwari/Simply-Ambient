@@ -27,6 +27,7 @@ import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ClearPanel, HairlinePlate } from './Panels';
 import { HzRipples } from './HzRipples';
+import { useYoyo } from './motion';
 import {
   createAudioPlayer,
   setAudioModeAsync,
@@ -1563,45 +1564,25 @@ function ManifestQuote() {
 //   WaveBackground. Ocean waves animated when playing
 // ---------------------------------------------------------------------------
 
+// Long enough that the room's color never visibly shifts when sound stops.
+const PALETTE_SETTLE_MS = 3200;
+
 // Renders one palette as a full background. Used by WaveBackground to
 // crossfade between palettes when the band changes.
 function PaletteLayer({ band, playing }: { band: BandKey; playing: boolean }) {
   const palette = PALETTES[band];
   const { height: screenHeight } = useWindowDimensions();
-  const xfade = useRef(new Animated.Value(0)).current;
-  const drift = useRef(new Animated.Value(0)).current;
-  const wash = useRef(new Animated.Value(0)).current;
   // Keep Android's full-screen palette static. The active room still supplies
   // its focused playback animation, while avoiding three additional
   // translucent, display-rate redraws behind the entire app.
   const backgroundMotionEnabled = playing && Platform.OS !== 'android';
 
-  useEffect(() => {
-    if (!backgroundMotionEnabled) {
-      xfade.stopAnimation();
-      drift.stopAnimation();
-      wash.stopAnimation();
-      return;
-    }
-    const a = Animated.loop(
-      Animated.sequence([
-        Animated.timing(xfade, { toValue: 1, duration: 11200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(xfade, { toValue: 0, duration: 11200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    const b = Animated.loop(
-      Animated.timing(drift, { toValue: 1, duration: 43000, easing: Easing.linear, useNativeDriver: true }),
-    );
-    const c = Animated.loop(
-      Animated.sequence([
-        Animated.timing(wash, { toValue: 1, duration: 7800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(wash, { toValue: 0, duration: 7800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    drift.setValue(0);
-    a.start(); b.start(); c.start();
-    return () => { a.stop(); b.stop(); c.stop(); };
-  }, [backgroundMotionEnabled, xfade, drift, wash]);
+  // All three go there and back and ease home when the sound stops. The
+  // stripe used to climb once and then sit still on the web, and jump back to
+  // the bottom at the end of each climb on iOS.
+  const xfade = useYoyo(backgroundMotionEnabled, 22400, 0, PALETTE_SETTLE_MS);
+  const drift = useYoyo(backgroundMotionEnabled, 86000, 0, PALETTE_SETTLE_MS);
+  const wash = useYoyo(backgroundMotionEnabled, 15600, 0, PALETTE_SETTLE_MS);
 
   const op1 = xfade.interpolate({ inputRange: [0, 1], outputRange: [0.95, 0.20] });
   const op2 = xfade.interpolate({ inputRange: [0, 1], outputRange: [0.20, 0.95] });

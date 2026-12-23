@@ -20,6 +20,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { buildCueWav } from './lib/binauralMath';
 import { maybeRequestReview, recordSessionCompleted } from './lib/rateApp';
 import { logPractice } from './App';
+import { useFlow } from './motion';
 import { TECHNIQUES, type Technique } from './lib/content';
 import {
   AmbientSurface,
@@ -415,6 +416,8 @@ function phaseTick() {
 // has run this long. Endless is the default length for most techniques, so
 // without this most breath practice would never be logged.
 const KEEP_AWAKE_TAG = 'breath-practice';
+// The slow turns behind the breath take a moment to start and to come to rest.
+const BREATH_FLOW = { rampMs: 1600, coastMs: 2000 };
 const BREATH_PRACTICE_MIN_MS = 60 * 1000;
 
 function BreathSession({
@@ -577,10 +580,6 @@ function BreathSession({
 
   // 0 = fully exhaled (petals retracted) ↔ 1 = fully inhaled (petals expanded).
   const breath = useRef(new Animated.Value(0)).current;
-  // Continuous rotation 0..1 looping.
-  const orbit = useRef(new Animated.Value(0)).current;
-  // Rotation of the central polygon (counter-rotates).
-  const centerSpin = useRef(new Animated.Value(0)).current;
   // Crossfade between the two visualizers (0 = circle, 1 = mandala). Both stay
   // mounted so the native-driven breath animation never detaches mid-phase.
   const visualFade = useRef(new Animated.Value(0)).current;
@@ -593,25 +592,10 @@ function BreathSession({
   const orbitDuration = calming ? Math.max(20000, totalCycleMs * 3) : Math.max(8000, totalCycleMs * 3);
   const centerDuration = calming ? 40000 : 16000;
 
-  // Continuous orbit + center spin (only while playing).
-  useEffect(() => {
-    if (!playing) {
-      orbit.stopAnimation();
-      centerSpin.stopAnimation();
-      return;
-    }
-    orbit.setValue(0);
-    centerSpin.setValue(0);
-    const o = Animated.loop(
-      Animated.timing(orbit, { toValue: 1, duration: orbitDuration, easing: Easing.linear, useNativeDriver: true }),
-    );
-    const c = Animated.loop(
-      Animated.timing(centerSpin, { toValue: 1, duration: centerDuration, easing: Easing.linear, useNativeDriver: true }),
-    );
-    o.start();
-    c.start();
-    return () => { o.stop(); c.stop(); };
-  }, [playing, orbit, centerSpin, orbitDuration, centerDuration]);
+  // Continuous orbit and center spin. They gather speed as a practice begins,
+  // coast to rest when it ends, and carry on from there next time.
+  const orbit = useFlow(playing, orbitDuration, BREATH_FLOW);
+  const centerSpin = useFlow(playing, centerDuration, BREATH_FLOW);
 
   // Crossfade when the user switches visualizer. Both layers remain mounted, so
   // breath/orbit keep running and the swap is seamless instead of freezing.
