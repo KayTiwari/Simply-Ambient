@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -595,6 +595,7 @@ export default function MoreView({
     try {
       await onWipeAllData();
     } finally {
+      unsavedDrafts.clear();
       setMoodLog([]);
       setGratitude([]);
       setRants([]);
@@ -2494,6 +2495,20 @@ const GRAT_PROMPTS = [
   'Something that went right…',
 ];
 
+// Words typed but not yet saved. Leaving a room unmounts it, so the text waits
+// here until it is saved, released, or wiped. It is held in memory only:
+// nothing reaches storage until the writer chooses to keep it.
+const unsavedDrafts = new Map<string, string>();
+function useDraft(key: string): [string, (text: string) => void] {
+  const [text, setText] = useState(() => unsavedDrafts.get(key) ?? '');
+  const update = useCallback((next: string) => {
+    if (next) unsavedDrafts.set(key, next);
+    else unsavedDrafts.delete(key);
+    setText(next);
+  }, [key]);
+  return [text, update];
+}
+
 function GratitudePage({
   entries, onSave, onDelete, isExpoGo, onBack,
 }: {
@@ -2504,7 +2519,7 @@ function GratitudePage({
   onBack: () => void;
 }) {
   const subBodyPad = useSubBodyPad();
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft('gratitude');
   const [reminder, setReminder] = useState<GratReminderPref>('off');
   const [customReminderOpen, setCustomReminderOpen] = useState(false);
   const [customHour, setCustomHour] = useState('9');
@@ -2876,7 +2891,7 @@ function RantPage({
   onBack: () => void;
 }) {
   const subBodyPad = useSubBodyPad();
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft('release');
   // True once a rant has been kept this visit; gates the grounding hint.
   const [justKept, setJustKept] = useState(false);
   // Timestamps of history items expanded past their two-line preview.
@@ -3045,7 +3060,7 @@ function ManifestationPage({
   onBack: () => void;
 }) {
   const subBodyPad = useSubBodyPad();
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft('intentions');
 
   function commit() {
     if (!text.trim()) return;
@@ -4159,8 +4174,8 @@ function buildAppInfoLine(): string {
 function BugReportPage({ onBack }: { onBack: () => void }) {
   const subBodyPad = useSubBodyPad();
   const [kind, setKind] = useState<MessageKind>('feedback');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [subject, setSubject] = useDraft('note-subject');
+  const [body, setBody] = useDraft('note-body');
   const [includeAppInfo, setIncludeAppInfo] = useState(true);
   const [sending, setSending] = useState(false);
   // Shows an inline confirmation under SEND after a silent send lands.
