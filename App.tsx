@@ -4505,8 +4505,8 @@ function FrequenciesView(props: FreqViewProps) {
     setCustomSleepInput('');
   }
 
-  // On a short phone the ring steps aside and the quote moves under the
-  // controls, which keeps the Start button above the tab bar.
+  // On a short phone the ring steps aside, so the quote can stay at the top
+  // and the Start button can still sit higher on the page.
   const { height: windowHeight } = useWindowDimensions();
   const shortScreen = windowHeight < 720;
   // Reading: an open plate between two rules, no box.
@@ -4543,7 +4543,7 @@ function FrequenciesView(props: FreqViewProps) {
         <Text style={styles.title}>Binaural frequency generator</Text>
       </View>
 
-      {shortScreen ? null : thought}
+      {thought}
 
       {/* Controls: clear glass, so the page's own color comes through. */}
       <ClearPanel accent={beatColor} style={styles.beatCard}>
@@ -4674,8 +4674,6 @@ function FrequenciesView(props: FreqViewProps) {
           />
         </View>
       </ClearPanel>
-
-      {shortScreen ? thought : null}
 
       <TouchableOpacity
         activeOpacity={0.8}
