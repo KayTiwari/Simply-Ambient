@@ -72,7 +72,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-quick-actions"
+      "expo-quick-actions",
+      "./plugins/withStoredFlac"
     ],
     "extra": {
       "eas": {

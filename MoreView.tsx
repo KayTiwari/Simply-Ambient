@@ -5071,6 +5071,83 @@ function solidAccent(color: string): string {
   return /^#[0-9a-f]{8}$/i.test(color) ? color.slice(0, 7) : color;
 }
 
+// Its own component, so a drag redraws the slider and leaves the page alone.
+function SoundscapeVolume({ accent, volume, onChange }: {
+  accent: string;
+  volume: number;
+  onChange: (v: number) => void;
+}) {
+  // The thumb and label follow the finger; App state behind them is throttled.
+  const [liveVolume, setLiveVolume] = useState<number | null>(null);
+  const shownVolume = liveVolume ?? volume;
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Text style={[styles.soundscapeVolLabel, { color: accent }]}>VOLUME · {Math.round(shownVolume * 100)}%</Text>
+      <Slider
+        style={{ width: '100%', height: 34 }}
+        minimumValue={0}
+        maximumValue={1}
+        value={shownVolume}
+        minimumTrackTintColor={accent}
+        maximumTrackTintColor="rgba(255,255,255,0.12)"
+        thumbTintColor={accent}
+        onValueChange={v => { setLiveVolume(v); onChange(v); }}
+        onSlidingComplete={() => setLiveVolume(null)}
+        accessibilityLabel="Soundscape volume"
+        accessibilityValue={{
+          min: 0,
+          max: 100,
+          now: Math.round(shownVolume * 100),
+          text: `${Math.round(shownVolume * 100)}%`,
+        }}
+      />
+    </View>
+  );
+}
+
+// Memoized: the page redraws on every volume and playback change, and only
+// the card that started or stopped has anything new to show.
+const SoundscapeCard = React.memo(function SoundscapeCard({ soundscape: s, active, onToggle }: {
+  soundscape: SoundscapeOption;
+  active: boolean;
+  onToggle: (id: string) => void;
+}) {
+  // Dynamic alpha suffixes require an opaque six-digit base. Normalize
+  // legacy accents such as White Noise's former #ffffffcc before composing
+  // native gradient and border colors.
+  const tileAccent = solidAccent(s.color);
+  return (
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={() => onToggle(s.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`${active ? 'Stop' : 'Play'} ${s.name}. ${s.blurb}`}
+      accessibilityState={{ selected: active }}
+      style={[
+        styles.soundscapeCard,
+        { borderColor: tileAccent + '32' },
+        active && {
+          borderColor: tileAccent,
+          backgroundColor: tileAccent + '18',
+        },
+      ]}
+    >
+      <View style={styles.soundscapeTileTop}>
+        <View style={[styles.soundscapeGlyphBox, { backgroundColor: tileAccent + '22', borderColor: tileAccent + '77' }]}>
+          <s.Icon size={22} color={tileAccent} weight="duotone" />
+        </View>
+        <Text style={[styles.soundscapeSoon, active && { color: tileAccent, borderColor: tileAccent }]}>
+          {active ? 'STOP' : 'PLAY'}
+        </Text>
+      </View>
+      <View style={styles.soundscapeTileCopy}>
+        <Text style={styles.soundscapeName}>{s.name}</Text>
+        <Text style={styles.soundscapeBlurb} numberOfLines={4}>{s.blurb}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 function SoundscapesPage({
   onBack,
   soundscapes,
@@ -5108,48 +5185,15 @@ function SoundscapesPage({
   const ringingScapes = soundscapes.filter(s => RINGING_IDS.includes(s.id));
   const steadyScapes = soundscapes.filter(s => ![...NATURE_IDS, ...HOUSE_IDS, ...RINGING_IDS].includes(s.id));
   const activeIsFan = activeSoundscapeId != null && isFanSoundscape(activeSoundscapeId);
-  // The thumb and label follow the finger; App state behind them is throttled.
-  const [liveVolume, setLiveVolume] = useState<number | null>(null);
-  const shownVolume = liveVolume ?? soundscapeVolume;
 
-  const renderCard = (s: SoundscapeOption) => {
-    const active = activeSoundscapeId === s.id && isSoundscapePlaying;
-    // Dynamic alpha suffixes require an opaque six-digit base. Normalize
-    // legacy accents such as White Noise's former #ffffffcc before composing
-    // native gradient and border colors.
-    const tileAccent = solidAccent(s.color);
-    return (
-      <TouchableOpacity
-        key={s.id}
-        activeOpacity={0.85}
-        onPress={() => onToggleSoundscape(s.id)}
-        accessibilityRole="button"
-        accessibilityLabel={`${active ? 'Stop' : 'Play'} ${s.name}. ${s.blurb}`}
-        accessibilityState={{ selected: active }}
-        style={[
-          styles.soundscapeCard,
-          { borderColor: tileAccent + '32' },
-          active && {
-            borderColor: tileAccent,
-            backgroundColor: tileAccent + '18',
-          },
-        ]}
-      >
-        <View style={styles.soundscapeTileTop}>
-          <View style={[styles.soundscapeGlyphBox, { backgroundColor: tileAccent + '22', borderColor: tileAccent + '77' }]}>
-            <s.Icon size={22} color={tileAccent} weight="duotone" />
-          </View>
-          <Text style={[styles.soundscapeSoon, active && { color: tileAccent, borderColor: tileAccent }]}>
-            {active ? 'STOP' : 'PLAY'}
-          </Text>
-        </View>
-        <View style={styles.soundscapeTileCopy}>
-          <Text style={styles.soundscapeName}>{s.name}</Text>
-          <Text style={styles.soundscapeBlurb} numberOfLines={4}>{s.blurb}</Text>
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const renderCard = (s: SoundscapeOption) => (
+    <SoundscapeCard
+      key={s.id}
+      soundscape={s}
+      active={activeSoundscapeId === s.id && isSoundscapePlaying}
+      onToggle={onToggleSoundscape}
+    />
+  );
 
   return (
     <AmbientPageShell accent="#8FB8DE" rippleActive={isSoundscapePlaying}>
@@ -5196,27 +5240,7 @@ function SoundscapesPage({
             </View>
           </View>
           {activeSoundscapeId ? (
-            <View style={{ marginTop: 14 }}>
-              <Text style={[styles.soundscapeVolLabel, { color: heroAccent }]}>VOLUME · {Math.round(shownVolume * 100)}%</Text>
-              <Slider
-                style={{ width: '100%', height: 34 }}
-                minimumValue={0}
-                maximumValue={1}
-                value={shownVolume}
-                minimumTrackTintColor={heroAccent}
-                maximumTrackTintColor="rgba(255,255,255,0.12)"
-                thumbTintColor={heroAccent}
-                onValueChange={v => { setLiveVolume(v); onChangeSoundscapeVolume(v); }}
-                onSlidingComplete={() => setLiveVolume(null)}
-                accessibilityLabel="Soundscape volume"
-                accessibilityValue={{
-                  min: 0,
-                  max: 100,
-                  now: Math.round(shownVolume * 100),
-                  text: `${Math.round(shownVolume * 100)}%`,
-                }}
-              />
-            </View>
+            <SoundscapeVolume accent={heroAccent} volume={soundscapeVolume} onChange={onChangeSoundscapeVolume} />
           ) : null}
           {activeIsFan ? (
             <View style={{ marginTop: 12 }}>

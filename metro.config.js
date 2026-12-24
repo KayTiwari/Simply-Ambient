@@ -8,6 +8,9 @@ const config = getSentryExpoConfig(__dirname);
 // which Metro's resolver only honors when this flag is on.
 config.resolver.unstable_enablePackageExports = true;
 
+// The generated soundscapes are lossless loops on phones.
+config.resolver.assetExts = [...config.resolver.assetExts, "flac"];
+
 // Local development only. The web build calls same-origin /api/horoscope and
 // /api/tarot, which exist in production as Vercel functions (see api/). The
 // Expo dev server has no such routes and answers them with the app's HTML,

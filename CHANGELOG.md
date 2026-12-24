@@ -9,6 +9,10 @@ This file records user-facing Simply Ambient releases. Version 2.0.0 is compared
 - The screen stays on during a breath practice.
 - Words typed in Gratitude, Intentions, Release, or a message to us stay put when you leave the page. They are held in memory only until you save them.
 - Start Session sits directly under the frequency, on screen without scrolling.
+- A Thought to Carry stays at the top of Tones on every phone size.
+- Opening a tab for the first time no longer stalls. The other tabs are prepared quietly after launch, and nothing is requested for Stars until you open it.
+- Fans, noises, bowls, and the other generated sounds start right away on phones. They are now carried in the app as lossless loops, which adds about 16 MB. Before, the phone made them on the spot and froze while it did.
+- Sliders are smoother, both for tones and for soundscape volume.
 - Traditional pitches, chakras, and doshas say which octave you are hearing, such as "Plays near 264 Hz, one octave below 528".
 - Schumann is labeled 8 Hz, the beat it plays, with a note that Earth's figure is 7.83 Hz.
 - Begin on the Chakras tab plays the center highlighted there.

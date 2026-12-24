@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AccessibilityInfo,
@@ -37,6 +37,7 @@ import {
 } from 'expo-audio';
 import { Asset } from 'expo-asset';
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -317,7 +318,7 @@ import {
   comfortableCarrier,
   octaveNote,
   splitBeatCarrier,
-  btoaFallback,
+  buildToneWav,
 } from './lib/binauralMath';
 import { audioClock, type CancelTimer } from './lib/audioClock';
 import { NOTIF_AFFIRMATIONS } from './lib/affirmations';
@@ -329,9 +330,6 @@ import { removeGeminiApiKey } from './lib/geminiKeyStorage';
 import { recordAppOpen, recordSessionCompleted } from './lib/rateApp';
 import { CHAKRAS, DOSHAS, ZODIAC, type BandKey, type Chakra, type Dosha, type Zodiac } from './lib/content';
 import {
-  createSoundscapeVoice,
-  soundscapeLoopIsTonal,
-  soundscapeLoopSeconds,
   seededNoise,
   isFanSoundscape,
   isFanSpeed,
@@ -339,8 +337,9 @@ import {
   FAN_SPEEDS,
   type FanSpeed,
   type SoundscapeKey,
-  type SoundscapeVoice,
 } from './lib/soundscapeSynth';
+import { renderSoundscapeLoop, soundscapeSourceKey } from './lib/soundscapeLoop';
+import { SOUNDSCAPE_LOOP_FILES } from './lib/soundscapeFiles';
 import {
   loadPracticeLog,
   recordPractice,
@@ -411,9 +410,16 @@ const SLIDER_STATE_INTERVAL_MS = 80;
 // Tabs stay mounted once visited and hide with display none, so returning
 // to a tab costs nothing. Hidden tabs receive resting playback flags so
 // their ambient loops stop while unseen.
-function TabPane({ active, children }: { active: boolean; children: React.ReactNode }) {
+// `measuring` lays the page out behind the current one, unseen and out of
+// reach of touch and screen readers, so its text is measured before a tap.
+function TabPane({ active, measuring = false, children }: { active: boolean; measuring?: boolean; children: React.ReactNode }) {
   return (
-    <View style={[styles.tabPane, !active && styles.tabPaneHidden]} pointerEvents={active ? 'auto' : 'none'}>
+    <View
+      style={[styles.tabPane, !active && (measuring ? styles.tabPaneMeasuring : styles.tabPaneHidden)]}
+      pointerEvents={active ? 'auto' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!active}
+    >
       {children}
     </View>
   );
@@ -494,7 +500,8 @@ const DEFAULT_RIGHT = 210;
 // larger separations are still reachable via the per-ear sliders.
 const MAX_BEAT = 40;
 const TONE_FILE_PATH = `${FileSystem.cacheDirectory}binaural-tone.wav`;
-const SOUNDSCAPE_FILE_PREFIX = `${FileSystem.cacheDirectory}simply-ambient-soundscape-v4-`;
+// Versions up to 2.1.0 rendered scenes into the cache under this name.
+const OLD_SOUNDSCAPE_CACHE = /^simply-ambient-soundscape-/;
 const SLIDE_THROTTLE_MS = 220;
 const PALETTE_CROSSFADE_MS = 2600;
 
@@ -683,12 +690,6 @@ const SOUNDSCAPES: Soundscape[] = [
   { id: 'bowls',  name: 'Singing Bowls',  blurb: 'Three low bowls, struck slowly and left to ring.',           color: '#D9BE7C',   Icon: Bell },
   { id: 'chimes', name: 'Wind Chimes',    blurb: 'Loose notes on a porch breeze, with long rests between.',    color: '#A9C6E0',   Icon: MusicNotes },
 ];
-
-// Fan scenes take the speed setting; every other scene ignores it, so only
-// fan renders are cached per speed.
-function soundscapeSourceKey(id: SoundscapeKey, speed: FanSpeed): string {
-  return isFanSoundscape(id) ? `${id}-${speed}` : id;
-}
 
 const BUNDLED_SOUNDSCAPES: Partial<Record<SoundscapeKey, number>> = {
   rain: require('./assets/soundscapes/soft-rain.mp3'),
@@ -1007,59 +1008,6 @@ export function MoonDisc({ phase, size = 16 }: { phase: number; size?: number })
 //   WAV synthesis
 // ---------------------------------------------------------------------------
 
-function writeAscii(view: DataView, offset: number, str: string) {
-  for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)) as number[]);
-  }
-  try {
-    // @ts-ignore. btoa is on globalThis in all current RN runtimes
-    if (typeof globalThis.btoa === 'function') return globalThis.btoa(binary);
-  } catch {}
-  return btoaFallback(binary);
-}
-
-function buildWav(leftHz: number, rightHz: number): string {
-  const sampleRate = 44100;
-  const numSamples = sampleRate;
-  const numChannels = 2;
-  const blockAlign = numChannels * 2;
-  const byteRate = sampleRate * blockAlign;
-  const dataSize = numSamples * blockAlign;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-  writeAscii(view, 0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(view, 8, 'WAVE');
-  writeAscii(view, 12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true);
-  writeAscii(view, 36, 'data');
-  view.setUint32(40, dataSize, true);
-
-  const amp = 0.28 * 32767;
-  const twoPi = 2 * Math.PI;
-  let off = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    const l = Math.round(amp * Math.sin(twoPi * leftHz * t));
-    const r = Math.round(amp * Math.sin(twoPi * rightHz * t));
-    view.setInt16(off, l, true); off += 2;
-    view.setInt16(off, r, true); off += 2;
-  }
-  return bytesToBase64(new Uint8Array(buffer));
-}
-
 // Let a frame paint before heavy work. Android never runs a timeout while the
 // app is off screen, so waiting on one there would stall the next routine
 // step; with nothing to paint, skip the wait.
@@ -1068,85 +1016,22 @@ function yieldToUi(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0));
 }
 
+// Loops an earlier version rendered on the phone. They run to tens of
+// megabytes and nothing reads them now.
+async function oldSoundscapeCaches(): Promise<string[]> {
+  if (Platform.OS === 'web') return [];
+  const folder = FileSystem.cacheDirectory;
+  if (!folder) return [];
+  const names = await FileSystem.readDirectoryAsync(folder).catch(() => [] as string[]);
+  return names.filter(name => OLD_SOUNDSCAPE_CACHE.test(name)).map(name => folder + name);
+}
+
 // Every session player drives the shared clock with its status reports, which
 // is what keeps the sleep timer, routines, and fades moving on a locked phone.
 function createSessionPlayer(source: AudioSource): AudioPlayer {
   const player = createAudioPlayer(source);
   try { player.addListener('playbackStatusUpdate', () => audioClock.tick()); } catch {}
   return player;
-}
-
-async function buildStereoWav(
-  seconds: number,
-  sampleFn: (t: number, i: number) => [number, number],
-  tonalLoop = false,
-): Promise<string> {
-  const sampleRate = 44100;
-  const numSamples = Math.floor(sampleRate * seconds);
-  const numChannels = 2;
-  const blockAlign = numChannels * 2;
-  const byteRate = sampleRate * blockAlign;
-  const dataSize = numSamples * blockAlign;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-  writeAscii(view, 0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(view, 8, 'WAVE');
-  writeAscii(view, 12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true);
-  writeAscii(view, 36, 'data');
-  view.setUint32(40, dataSize, true);
-
-  // Stateful generators (filtered noise, random walks) end the buffer at an
-  // arbitrary value while the loop restarts at another, which clicks at the
-  // seam. Synthesize a little past the end and equal-power crossfade that
-  // tail into the head so the loop point is continuous.
-  const fadeSamples = Math.floor(sampleRate * 0.05);
-  const total = numSamples + fadeSamples;
-  const rawL = new Float32Array(total);
-  const rawR = new Float32Array(total);
-  // Yield between one-second slices. Rendering the whole buffer in one pass
-  // holds the JS thread for seconds, during which no tap in the app registers
-  // and rapid soundscape browsing piles renders into an out-of-memory crash.
-  for (let start = 0; start < total; start += sampleRate) {
-    const end = Math.min(total, start + sampleRate);
-    for (let i = start; i < end; i++) {
-      const [left, right] = sampleFn(i / sampleRate, i);
-      rawL[i] = Math.max(-1, Math.min(1, left));
-      rawR[i] = Math.max(-1, Math.min(1, right));
-    }
-    if (end < total) await yieldToUi();
-  }
-
-  await yieldToUi();
-  let off = 44;
-  for (let i = 0; i < numSamples; i++) {
-    let l = rawL[i];
-    let r = rawR[i];
-    if (i < fadeSamples) {
-      const a = ((i + 1) / (fadeSamples + 1)) * (Math.PI / 2);
-      const inW = tonalLoop ? a / (Math.PI / 2) : Math.sin(a);
-      const outW = tonalLoop ? 1 - inW : Math.cos(a);
-      l = rawL[i] * inW + rawL[numSamples + i] * outW;
-      r = rawR[i] * inW + rawR[numSamples + i] * outW;
-    }
-    view.setInt16(off, Math.round(Math.max(-1, Math.min(1, l)) * 32767), true); off += 2;
-    view.setInt16(off, Math.round(Math.max(-1, Math.min(1, r)) * 32767), true); off += 2;
-  }
-  return bytesToBase64(new Uint8Array(buffer));
-}
-
-function buildSoundscapeWav(kind: SoundscapeKey, speed: FanSpeed): Promise<string> {
-  // The voice lives in lib/soundscapeSynth so the web engine plays the same
-  // generator live; here it is rendered into a loop of the scene's length.
-  const voice = createSoundscapeVoice(kind, { speed });
-  return buildStereoWav(soundscapeLoopSeconds(kind), (t, i) => voice.next(t, i), soundscapeLoopIsTonal(kind));
 }
 
 // ---------------------------------------------------------------------------
@@ -1287,24 +1172,50 @@ class WebToneEngine {
 // out as new fades in, so a change of scene never snaps.
 const SOUNDSCAPE_CROSSFADE_MS = 900;
 
+type WebLoop = {
+  key: string;
+  source: AudioBufferSourceNode;
+  fade: GainNode;   // in and out of a scene change
+  level: GainNode;  // scene loudness times the volume slider
+};
+
+function rampGain(ctx: AudioContext, node: GainNode, target: number, ms: number) {
+  const t = ctx.currentTime;
+  const from = node.gain.value;
+  try { node.gain.cancelScheduledValues(t); } catch {}
+  try { node.gain.setValueAtTime(from, t); } catch {}
+  try { node.gain.linearRampToValueAtTime(target, t + Math.max(0.01, ms / 1000)); } catch {}
+}
+
+// Scene changes follow a sine, so two scenes crossing keep a steady loudness.
+// A scene starting from silence rises in a straight line.
+function fadeGain(ctx: AudioContext, node: GainNode, target: 0 | 1, ms: number, equalPower: boolean) {
+  const t = ctx.currentTime;
+  const from = target === 1 ? 0 : node.gain.value;
+  const curve = new Float32Array(33);
+  for (let i = 0; i < curve.length; i++) {
+    const x = i / (curve.length - 1);
+    const rise = equalPower ? Math.sin((x * Math.PI) / 2) : x;
+    const fall = equalPower ? Math.cos((x * Math.PI) / 2) : 1 - x;
+    curve[i] = target === 1 ? rise : from * fall;
+  }
+  try {
+    node.gain.cancelScheduledValues(0);
+    node.gain.setValueCurveAtTime(curve, t, Math.max(0.01, ms / 1000));
+  } catch {
+    rampGain(ctx, node, target, ms);
+  }
+}
+
 class WebSoundscapeEngine {
   private ctx: AudioContext | null = null;
-  // The synth lane: one processor, gain = user volume. Per-scene loudness is
-  // applied inside nextSample so two voices can cross over at their own
-  // levels while the node ramps only between user volumes.
-  private gain: GainNode | null = null;
-  private processor: ScriptProcessorNode | null = null;
-  private syntheticStopTimer: ReturnType<typeof setTimeout> | null = null;
-  private voice: SoundscapeVoice | null = null;
-  private voiceKey: string | null = null;
-  private voiceGain = 1;
-  private phase = 0;
-  private index = 0;
-  private outgoingVoice: SoundscapeVoice | null = null;
-  private outgoingGain = 1;
-  private outgoingPhase = 0;
-  private outgoingIndex = 0;
-  private crossfade = 1;
+  // The loop lane: a generated scene, rendered once into a buffer and looped
+  // by the browser's audio thread, so a busy page can never make it stutter.
+  private loop: WebLoop | null = null;
+  private loopBuffers = new Map<string, AudioBuffer>();
+  // Raised by every start and stop. A start that waited on the browser or on
+  // a render gives up when it no longer holds the latest number.
+  private seq = 0;
   private kind: SoundscapeKey = 'rain';
   private volume = 1;
   // The media lane for bundled recordings, plus any elements still fading out.
@@ -1314,11 +1225,9 @@ class WebSoundscapeEngine {
   // The level ramp on the current recording. Kept apart from the fades of
   // released recordings so a volume change cancels only this one.
   private mediaRamp: { interval: ReturnType<typeof setInterval>; onDone?: () => void } | null = null;
-  // Same guard as the tone engine: stop() cancels a start that is waiting on
-  // the browser to resume audio.
-  private stopSeq = 0;
 
   async play(kind: SoundscapeKey, volume: number, speed: FanSpeed = DEFAULT_FAN_SPEED) {
+    const seq = ++this.seq;
     this.kind = kind;
     this.volume = clamp01(volume);
     const bundled = BUNDLED_SOUNDSCAPES[kind];
@@ -1326,7 +1235,7 @@ class WebSoundscapeEngine {
     if (bundled && typeof AudioCtor === 'function') {
       const asset = Asset.fromModule(bundled);
       const src = asset.localUri ?? asset.uri;
-      this.fadeSyntheticOut(SOUNDSCAPE_CROSSFADE_MS);
+      this.releaseLoop(SOUNDSCAPE_CROSSFADE_MS);
       const target = effectiveSoundscapeVolume(kind, this.volume);
       if (this.media && this.mediaSource === src) {
         // Resuming the same recording: no crossfade partner, just level.
@@ -1348,67 +1257,62 @@ class WebSoundscapeEngine {
       return;
     }
 
-    this.releaseMedia(SOUNDSCAPE_CROSSFADE_MS);
     if (!this.ctx) {
       const AC: typeof AudioContext =
         (window as any).AudioContext || (window as any).webkitAudioContext;
       this.ctx = new AC();
     }
     const ctx = this.ctx;
-    if (ctx.state === 'suspended') {
-      const seq = this.stopSeq;
-      await ctx.resume();
-      if (seq !== this.stopSeq) return;
-    }
-    if (this.syntheticStopTimer) {
-      clearTimeout(this.syntheticStopTimer);
-      this.syntheticStopTimer = null;
-    }
+    // Ask for sound while the tap still counts as one, then get the loop.
+    const awake = ctx.state === 'suspended' ? ctx.resume() : null;
+    const key = soundscapeSourceKey(kind, speed);
+    const buffer = await this.loopBuffer(ctx, kind, speed, key, () => seq !== this.seq);
+    await awake;
+    if (!buffer || seq !== this.seq) return;
 
-    // A fresh voice per scene (and per fan speed) so filter state from the
-    // previous scene never bleeds into the new one. If one is already
-    // sounding, it becomes the outgoing half of a crossfade.
-    const voiceKey = soundscapeSourceKey(kind, speed);
-    if (this.voiceKey !== voiceKey) {
-      if (this.voice && this.processor) {
-        this.outgoingVoice = this.voice;
-        this.outgoingGain = this.voiceGain;
-        this.outgoingPhase = this.phase;
-        this.outgoingIndex = this.index;
-        this.crossfade = 0;
-      }
-      this.voice = createSoundscapeVoice(kind, { seed: 421337, speed, sampleRate: ctx.sampleRate });
-      this.voiceKey = voiceKey;
-      this.phase = 0;
-      this.index = 0;
+    // Whatever was playing keeps sounding until the new loop is ready.
+    this.releaseMedia(SOUNDSCAPE_CROSSFADE_MS);
+    const level = effectiveSoundscapeVolume(kind, this.volume);
+    if (this.loop?.key === key) {
+      rampGain(ctx, this.loop.level, level, 120);
+      return;
     }
-    this.voiceGain = SOUNDSCAPE_GAIN[kind];
+    const crossing = this.loop != null;
+    this.releaseLoop(SOUNDSCAPE_CROSSFADE_MS);
 
-    let fadeIn = false;
-    if (!this.processor || !this.gain) {
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(ctx.destination);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const fade = ctx.createGain();
+    const gain = ctx.createGain();
+    gain.gain.value = level;
+    source.connect(fade);
+    fade.connect(gain);
+    gain.connect(ctx.destination);
+    fadeGain(ctx, fade, 1, SOUNDSCAPE_CROSSFADE_MS, crossing);
+    source.start();
+    this.loop = { key, source, fade, level: gain };
+  }
 
-      const processor = ctx.createScriptProcessor(1024, 0, 2);
-      processor.onaudioprocess = (event) => {
-        const left = event.outputBuffer.getChannelData(0);
-        const right = event.outputBuffer.getChannelData(1);
-        for (let i = 0; i < left.length; i++) {
-          const [l, r] = this.nextSample(ctx.sampleRate);
-          // Last-line peak guard for generated scenes. Normal output stays
-          // well below this ceiling; an unlucky random walk can never spike.
-          left[i] = Math.max(-0.82, Math.min(0.82, l));
-          right[i] = Math.max(-0.82, Math.min(0.82, r));
-        }
-      };
-      processor.connect(gain);
-      this.gain = gain;
-      this.processor = processor;
-      fadeIn = true;
+  private async loopBuffer(
+    ctx: AudioContext, kind: SoundscapeKey, speed: FanSpeed, key: string, cancelled: () => boolean,
+  ): Promise<AudioBuffer | null> {
+    const known = this.loopBuffers.get(key);
+    if (known) {
+      // Move it to the newest place in the keep list.
+      this.loopBuffers.delete(key);
+      this.loopBuffers.set(key, known);
+      return known;
     }
-
-    this.rampGain(this.volume, fadeIn ? SOUNDSCAPE_CROSSFADE_MS : 50);
+    const loop = await renderSoundscapeLoop(kind, speed, cancelled);
+    if (!loop) return null;
+    const buffer = ctx.createBuffer(2, loop.left.length, loop.sampleRate);
+    buffer.getChannelData(0).set(loop.left);
+    buffer.getChannelData(1).set(loop.right);
+    this.loopBuffers.set(key, buffer);
+    // A long loop is about 6 MB in memory, so only the latest few stay.
+    if (this.loopBuffers.size > 5) this.loopBuffers.delete(this.loopBuffers.keys().next().value!);
+    return buffer;
   }
 
   setVolume(volume: number) {
@@ -1421,7 +1325,9 @@ class WebSoundscapeEngine {
       this.media.volume = effectiveSoundscapeVolume(this.kind, this.volume);
       return;
     }
-    this.rampGain(this.volume, 50);
+    if (this.ctx && this.loop) {
+      rampGain(this.ctx, this.loop.level, effectiveSoundscapeVolume(this.kind, this.volume), 50);
+    }
   }
 
   fadeOut(durationMs: number): Promise<void> {
@@ -1429,25 +1335,15 @@ class WebSoundscapeEngine {
       const media = this.media;
       return new Promise(resolve => this.rampMedia(media, 0, durationMs, resolve, true));
     }
-    if (!this.ctx || !this.gain) return Promise.resolve();
-    this.rampGain(0, durationMs);
+    if (!this.ctx || !this.loop) return Promise.resolve();
+    rampGain(this.ctx, this.loop.level, 0, durationMs);
     return new Promise(resolve => setTimeout(resolve, durationMs));
   }
 
   stop() {
-    this.stopSeq += 1;
+    this.seq += 1;
     this.releaseMedia(80);
-    this.fadeSyntheticOut(80);
-  }
-
-  private rampGain(target: number, ms: number) {
-    const ctx = this.ctx;
-    const gain = this.gain;
-    if (!ctx || !gain) return;
-    const t = ctx.currentTime;
-    try { gain.gain.cancelScheduledValues(t); } catch {}
-    try { gain.gain.setValueAtTime(gain.gain.value, t); } catch {}
-    try { gain.gain.linearRampToValueAtTime(target, t + Math.max(0.01, ms / 1000)); } catch {}
+    this.releaseLoop(80);
   }
 
   // HTMLAudio has no gain ramp, so volume is stepped on a short interval.
@@ -1498,52 +1394,18 @@ class WebSoundscapeEngine {
     });
   }
 
-  private fadeSyntheticOut(fadeMs: number) {
+  private releaseLoop(fadeMs: number) {
     const ctx = this.ctx;
-    const gain = this.gain;
-    const processor = this.processor;
-    if (!ctx || !processor || !gain) return;
-    this.rampGain(0, fadeMs);
-    if (this.syntheticStopTimer) clearTimeout(this.syntheticStopTimer);
-    this.syntheticStopTimer = setTimeout(() => {
-      this.syntheticStopTimer = null;
-      // Only tear down if nothing restarted the lane during the fade.
-      if (this.processor !== processor) return;
-      this.gain = null;
-      this.processor = null;
-      this.voice = null;
-      this.voiceKey = null;
-      this.outgoingVoice = null;
-      try { processor.disconnect(); } catch {}
-      try { gain.disconnect(); } catch {}
-    }, fadeMs + 30);
-  }
-
-  private nextSample(sampleRate: number): [number, number] {
-    if (!this.voice) {
-      this.voice = createSoundscapeVoice(this.kind, { seed: 421337, sampleRate });
-      this.voiceKey = soundscapeSourceKey(this.kind, DEFAULT_FAN_SPEED);
-      this.voiceGain = SOUNDSCAPE_GAIN[this.kind];
-    }
-    const t = this.phase;
-    this.phase += 1 / sampleRate;
-    const [l, r] = this.voice.next(t, this.index++);
-    const outgoing = this.outgoingVoice;
-    if (!outgoing) return [l * this.voiceGain, r * this.voiceGain];
-
-    // Equal-power crossfade between the two voices at their own levels.
-    const ot = this.outgoingPhase;
-    this.outgoingPhase += 1 / sampleRate;
-    const [ol, or] = outgoing.next(ot, this.outgoingIndex++);
-    const x = this.crossfade;
-    const inW = Math.sin(x * Math.PI / 2) * this.voiceGain;
-    const outW = Math.cos(x * Math.PI / 2) * this.outgoingGain;
-    this.crossfade += 1000 / (SOUNDSCAPE_CROSSFADE_MS * sampleRate);
-    if (this.crossfade >= 1) {
-      this.crossfade = 1;
-      this.outgoingVoice = null;
-    }
-    return [l * inW + ol * outW, r * inW + or * outW];
+    const loop = this.loop;
+    this.loop = null;
+    if (!ctx || !loop) return;
+    fadeGain(ctx, loop.fade, 0, fadeMs, true);
+    try { loop.source.stop(ctx.currentTime + fadeMs / 1000 + 0.03); } catch {}
+    loop.source.onended = () => {
+      try { loop.source.disconnect(); } catch {}
+      try { loop.fade.disconnect(); } catch {}
+      try { loop.level.disconnect(); } catch {}
+    };
   }
 }
 
@@ -1924,6 +1786,41 @@ function AppContent() {
   // same commit the tab fade is waiting on.
   if (!visitedTabs[tab]) setVisitedTabs({ ...visitedTabs, [tab]: true });
 
+  // Building a page takes long enough to feel as a freeze when it happens
+  // under a tap. So once the app has settled, build the others out of sight,
+  // one at a time. A transition works in small pieces and gives way to touch.
+  const [preparedTabs, setPreparedTabs] = useState<Partial<Record<Tab, 'measuring' | 'ready'>>>({});
+  const readyToPrepare = onboardingChecked && !showOnboarding;
+  useEffect(() => {
+    if (!readyToPrepare) return;
+    const order: Tab[] = ['more', 'breath', 'chakras', 'horoscopes'];
+    let timer: ReturnType<typeof setTimeout>;
+    const prepare = (i: number) => {
+      const done = order[i - 1];
+      const next = order[i];
+      startTransition(() => setPreparedTabs(current => ({
+        ...current,
+        ...(done ? { [done]: 'ready' } : null),
+        ...(next ? { [next]: 'measuring' } : null),
+      })));
+      if (!next) {
+        oldSoundscapeCaches()
+          .then(paths => Promise.all(paths.map(path => FileSystem.deleteAsync(path, { idempotent: true }))))
+          .catch(() => {});
+        return;
+      }
+      timer = setTimeout(() => prepare(i + 1), 700);
+    };
+    timer = setTimeout(() => prepare(0), 1400);
+    return () => clearTimeout(timer);
+  }, [readyToPrepare]);
+  const mountedTabs = {
+    breath: visitedTabs.breath || preparedTabs.breath,
+    chakras: visitedTabs.chakras || preparedTabs.chakras,
+    horoscopes: visitedTabs.horoscopes || preparedTabs.horoscopes,
+    more: visitedTabs.more || preparedTabs.more,
+  };
+
   function openMoreHub() {
     if (tab === 'more') {
       if (moreActivePage !== null) setMorePageRequest('hub');
@@ -1934,7 +1831,7 @@ function AppContent() {
     // fresh mount used to land there.
     switchTab('more', () => {
       setMoreActivePage(null);
-      if (visitedTabs.more) setMorePageRequest('hub');
+      if (mountedTabs.more) setMorePageRequest('hub');
     });
   }
 
@@ -2169,14 +2066,9 @@ function AppContent() {
   const lockScreenSubRef = useRef<{ remove(): void } | null>(null);
   const cancelExternalPauseRef = useRef<CancelTimer | null>(null);
   const tonePlayGenRef = useRef(0);
-  const pendingToneWritesRef = useRef(new Set<Promise<void>>());
   const bgPlayerRef = useRef<AudioPlayer | null>(null);
   const soundscapePlayerRef = useRef<AudioPlayer | null>(null);
   const soundscapePlayGenRef = useRef(0);
-  const pendingSoundscapeSourcesRef = useRef(new Set<Promise<AudioSource>>());
-  // Keyed by soundscapeSourceKey, so a fan at each speed is its own render.
-  const soundscapeCacheRef = useRef<Record<string, string>>({});
-  const soundscapeBuildsRef = useRef<Record<string, Promise<string>>>({});
   const soundscapeSourceKeyRef = useRef<string | null>(null);
   // Web-only: gapless oscillator engine, created lazily on first play.
   const webToneRef = useRef<WebToneEngine | null>(null);
@@ -2338,21 +2230,11 @@ function AppContent() {
 
       // Yield so the UI can update before we synthesize.
       await yieldToUi();
-      const base64 = buildWav(clampHz(l), clampHz(r));
       if (myGen !== tonePlayGenRef.current) return;
 
       // Native writes the synthesized WAV to a cache file and plays the file
       // URI (with a cache-busting query so the audio system re-reads it).
-      const toneWrite = FileSystem.writeAsStringAsync(TONE_FILE_PATH, base64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      pendingToneWritesRef.current.add(toneWrite);
-      try {
-        await toneWrite;
-      } finally {
-        pendingToneWritesRef.current.delete(toneWrite);
-      }
-      if (myGen !== tonePlayGenRef.current) return;
+      new File(TONE_FILE_PATH).write(buildToneWav(clampHz(l), clampHz(r)));
       const source = { uri: `${TONE_FILE_PATH}?v=${Date.now()}` };
 
       const existing = tonePlayerRef.current;
@@ -3123,39 +3005,6 @@ function AppContent() {
     setBgUri(null);
   }
 
-  async function ensureSoundscapeSource(id: SoundscapeKey, speed: FanSpeed): Promise<AudioSource> {
-    const bundled = BUNDLED_SOUNDSCAPES[id];
-    if (bundled) return bundled;
-
-    const key = soundscapeSourceKey(id, speed);
-    const cached = soundscapeCacheRef.current[key];
-    if (cached) return { uri: cached };
-
-    // One render per soundscape: rapid taps while a render is in flight all
-    // await the same promise instead of stacking further multi-second builds.
-    const inflight = soundscapeBuildsRef.current[key];
-    if (inflight) return { uri: await inflight };
-
-    const build = (async () => {
-      const uri = `${SOUNDSCAPE_FILE_PREFIX}${key}.wav`;
-      // The versioned file survives restarts, so a fresh session replays it
-      // straight from disk instead of paying for the render again.
-      const info = await FileSystem.getInfoAsync(uri).catch(() => null);
-      if (!info?.exists) {
-        const base64 = await buildSoundscapeWav(id, speed);
-        await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
-      }
-      soundscapeCacheRef.current[key] = uri;
-      return uri;
-    })();
-    soundscapeBuildsRef.current[key] = build;
-    try {
-      return { uri: await build };
-    } finally {
-      delete soundscapeBuildsRef.current[key];
-    }
-  }
-
   async function playSoundscape(id: SoundscapeKey, speed: FanSpeed = fanSpeedRef.current) {
     const myGeneration = ++soundscapePlayGenRef.current;
     try {
@@ -3168,15 +3017,7 @@ function AppContent() {
         return;
       }
       const sourceKey = soundscapeSourceKey(id, speed);
-      const sourcePromise = ensureSoundscapeSource(id, speed);
-      pendingSoundscapeSourcesRef.current.add(sourcePromise);
-      let source: AudioSource;
-      try {
-        source = await sourcePromise;
-      } finally {
-        pendingSoundscapeSourcesRef.current.delete(sourcePromise);
-      }
-      if (myGeneration !== soundscapePlayGenRef.current) return;
+      const source = BUNDLED_SOUNDSCAPES[id] ?? SOUNDSCAPE_LOOP_FILES[sourceKey];
       const target = effectiveSoundscapeVolume(id, soundscapeVolumeRef.current);
       const current = soundscapePlayerRef.current;
       if (!current || soundscapeSourceKeyRef.current !== sourceKey) {
@@ -3312,30 +3153,13 @@ function AppContent() {
       return;
     }
 
-    // A procedural soundscape may still be finishing its cache write when the
-    // user confirms the wipe. Let that write settle before deleting known
-    // cache paths so it cannot recreate a file after successful verification.
-    await Promise.allSettled([
-      ...pendingToneWritesRef.current,
-      ...pendingSoundscapeSourcesRef.current,
-    ]);
-
     const documentPickerCache = appOwnedDocumentPickerCacheUri(FileSystem.cacheDirectory);
-    const generatedSoundscapes = SOUNDSCAPES
-      .filter(item => !BUNDLED_SOUNDSCAPES[item.id])
-      .flatMap(item => isFanSoundscape(item.id)
-        ? FAN_SPEEDS.map(speed => `${SOUNDSCAPE_FILE_PREFIX}${soundscapeSourceKey(item.id, speed)}.wav`)
-        : [`${SOUNDSCAPE_FILE_PREFIX}${item.id}.wav`]);
-    const paths = [documentPickerCache, TONE_FILE_PATH, ...generatedSoundscapes]
+    const paths = [documentPickerCache, TONE_FILE_PATH, ...(await oldSoundscapeCaches())]
       .filter((path): path is string => Boolean(path));
 
     const results = await Promise.allSettled(
       paths.map(path => FileSystem.deleteAsync(path, { idempotent: true })),
     );
-    // Never retain paths that this wipe attempted to delete, even when one
-    // unrelated cache deletion failed and the overall wipe must reject.
-    soundscapeCacheRef.current = {};
-    soundscapeBuildsRef.current = {};
     soundscapeSourceKeyRef.current = null;
     if (results.some(result => result.status === 'rejected')) {
       throw new Error('An app audio cache could not be deleted.');
@@ -3448,6 +3272,7 @@ function AppContent() {
     // wiped values (mala count, breath cue and vibration choices, tarot deck).
     // Unmount them so the next visit starts from the empty store instead of
     // writing the old values back. More stays up to report the result.
+    setPreparedTabs({});
     setVisitedTabs(current => ({ ...current, breath: false, chakras: false, horoscopes: false }));
 
     if (failures.length > 0) {
@@ -3554,8 +3379,8 @@ function AppContent() {
                 onClearBg={h.clearBg}
               />
             </TabPane>
-            {visitedTabs.breath ? (
-              <TabPane active={tab === 'breath'}>
+            {mountedTabs.breath ? (
+              <TabPane active={tab === 'breath'} measuring={preparedTabs.breath === 'measuring'}>
                 <MemoBreathworkView
                   toneIsPlaying={isTonePlaying && tab === 'breath'}
                   beatHz={beat}
@@ -3567,8 +3392,8 @@ function AppContent() {
                 />
               </TabPane>
             ) : null}
-            {visitedTabs.chakras ? (
-              <TabPane active={tab === 'chakras'}>
+            {mountedTabs.chakras ? (
+              <TabPane active={tab === 'chakras'} measuring={preparedTabs.chakras === 'measuring'}>
                 <MemoChakrasView
                   chakras={CHAKRAS}
                   doshas={DOSHAS}
@@ -3586,9 +3411,10 @@ function AppContent() {
                 />
               </TabPane>
             ) : null}
-            {visitedTabs.horoscopes ? (
-              <TabPane active={tab === 'horoscopes'}>
+            {mountedTabs.horoscopes ? (
+              <TabPane active={tab === 'horoscopes'} measuring={preparedTabs.horoscopes === 'measuring'}>
                 <MemoHoroscopesView
+                  opened={visitedTabs.horoscopes}
                   zodiac={ZODIAC}
                   mySign={mySign}
                   lunar={lunar}
@@ -3598,8 +3424,8 @@ function AppContent() {
                 />
               </TabPane>
             ) : null}
-            {visitedTabs.more ? (
-              <TabPane active={tab === 'more'}>
+            {mountedTabs.more ? (
+              <TabPane active={tab === 'more'} measuring={preparedTabs.more === 'measuring'}>
                 <MemoMoreView
                   isActive={tab === 'more'}
                   notifPref={notifPref}
@@ -5114,6 +4940,11 @@ const styles = StyleSheet.create({
   contentColumn: { width: '100%' as const, maxWidth: 480, alignSelf: 'center' as const },
   tabPane: { flex: 1 },
   tabPaneHidden: { display: 'none' as const },
+  tabPaneMeasuring: {
+    position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0, opacity: 0, zIndex: -1,
+    // Hidden this way, web keeps it out of the tab order as well.
+    ...(Platform.OS === 'web' ? { visibility: 'hidden' } as object : null),
+  },
   // Onboarding is presented above the already-mounted app. Keep this layer
   // opaque enough to prevent the controls underneath from bleeding through;
   // OnboardingView adds its own fluid accent atmosphere on top.

@@ -177,6 +177,9 @@ type Props = {
   onSelectMyZodiac: (z: Zodiac) => void;
   toneIsPlaying: boolean;
   beatHz: number;
+  // The page can be built ahead of time, out of sight. Nothing is requested
+  // from the horoscope or tarot services until someone opens it.
+  opened: boolean;
 };
 
 type TarotCard = {
@@ -303,7 +306,7 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 export default function HoroscopesView({
-  zodiac, mySign, lunar, onSelectMyZodiac, toneIsPlaying, beatHz,
+  zodiac, mySign, lunar, onSelectMyZodiac, toneIsPlaying, beatHz, opened,
 }: Props) {
   const insets = useSafeAreaInsets();
   // Under this width the longest sign names would break mid-word.
@@ -582,9 +585,12 @@ export default function HoroscopesView({
   // On first open: show the cached card immediately, refresh once a day.
   // Returning to the foreground only re-checks the age; the card already on
   // the table is left alone unless it has gone stale.
+  const hasOpenedRef = useRef(false);
   useEffect(() => {
+    if (!opened) return;
     let cancelled = false;
-    const firstOpen = foregroundTick === 0;
+    const firstOpen = !hasOpenedRef.current;
+    hasOpenedRef.current = true;
     AsyncStorage.getItem(TAROT_CACHE_KEY).then(raw => {
       if (cancelled) return;
       let stale = true;
@@ -603,9 +609,10 @@ export default function HoroscopesView({
       if (stale) drawTarot();
     }).catch(() => { if (firstOpen) drawTarot(); });
     return () => { cancelled = true; };
-  }, [foregroundTick]);
+  }, [foregroundTick, opened]);
 
   useEffect(() => {
+    if (!opened) return;
     let cancelled = false;
 
     // Clear the previous sign/period text so it never shows under the new label,
@@ -667,7 +674,7 @@ export default function HoroscopesView({
     })();
 
     return () => { cancelled = true; };
-  }, [mySign.id, mySign.name, period, dayStamp]);
+  }, [mySign.id, mySign.name, period, dayStamp, opened]);
 
   const dateText = new Date().toLocaleDateString(undefined, {
     weekday: 'long', month: 'long', day: 'numeric',

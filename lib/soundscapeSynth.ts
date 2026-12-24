@@ -1,6 +1,6 @@
-// Procedural soundscape voices shared by the native WAV renderer and the web
-// ScriptProcessor engine. One sample generator per scene lives here so a new
-// scene is written once and both platforms play the same sound.
+// Procedural soundscape voices, one sample generator per scene. Loops made
+// from them (lib/soundscapeLoop.ts) are carried as files on phones and
+// rendered in the page on web, so both platforms play the same sound.
 //
 // A voice is stateful (filtered noise, random walks, event envelopes). Callers
 // feed it a running time in seconds and a running sample index; periodic
@@ -55,8 +55,7 @@ export const SOUNDSCAPE_SAMPLE_RATE = 44100;
 
 export const NIGHT_CRICKET_LOOP_SECONDS = 16;
 
-// Loop length rendered on native. The web engine runs the same voice without
-// a loop, so these only need to hold the whole-cycle rule above.
+// Loop length of each scene. It has to hold the whole-cycle rule above.
 export function soundscapeLoopSeconds(kind: SoundscapeKey): number {
   if (isCraftedSoundscape(kind)) return CRAFTED_LOOP_SECONDS[kind];
   switch (kind) {

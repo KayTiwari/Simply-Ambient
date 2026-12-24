@@ -95,6 +95,55 @@ export function atobFallback(b64: string): string {
   return out;
 }
 
+// One second of the two ear tones as a stereo 16-bit WAV. Whole-number
+// frequencies complete whole cycles in it, so it loops without a seam.
+//
+// A phone rebuilds this several times a second while a slider moves, so each
+// ear is a turning point (two multiplies a sample) in place of a sine call.
+// Over one second the drift stays far below one 16-bit step.
+export function buildToneWav(leftHz: number, rightHz: number): Uint8Array {
+  const sampleRate = 44100;
+  const dataSize = sampleRate * 4;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const ascii = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  ascii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  ascii(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  // Every device this runs on stores numbers low byte first, as WAV does.
+  const pcm = new Int16Array(buffer, 44);
+  const amp = 0.28 * 32767;
+  const fill = (hz: number, offset: number) => {
+    const step = (2 * Math.PI * hz) / sampleRate;
+    const c = Math.cos(step);
+    const s = Math.sin(step);
+    let x = amp;
+    let y = 0;
+    for (let i = offset; i < pcm.length; i += 2) {
+      pcm[i] = Math.round(y);
+      const nx = x * c - y * s;
+      y = x * s + y * c;
+      x = nx;
+    }
+  };
+  fill(leftHz, 0);
+  fill(rightHz, 1);
+  return new Uint8Array(buffer);
+}
+
 // Short breath-cue tone: a soft sine blip gliding from f0 to f1, mono 16-bit
 // WAV returned as base64. Phase accumulates through the glide so the pitch
 // bend is continuous, and an attack/release envelope keeps it clickless.

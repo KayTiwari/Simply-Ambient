@@ -8,6 +8,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web": "expo export -p web",
+    "render:soundscapes": "node scripts/render-soundscapes.mjs",
     "test": "jest",
     "test:watch": "jest --watch"
   },
