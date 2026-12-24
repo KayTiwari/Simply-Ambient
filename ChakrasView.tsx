@@ -406,7 +406,7 @@ export default function ChakrasView({
                         </View>
                       ) : null}
                     </View>
-                    <Text style={styles.spectrumMeta} numberOfLines={1}>
+                    <Text style={styles.spectrumMeta} numberOfLines={2}>
                       {chakra.sanskrit} · {chakra.location}
                     </Text>
                   </View>
@@ -606,9 +606,9 @@ const styles = StyleSheet.create({
   },
   consoleEyebrow: {
     color: '#A9A7B8',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 2.1,
+    letterSpacing: 1.64,
     flexShrink: 0,
   },
   consoleMainRow: {
@@ -622,7 +622,7 @@ const styles = StyleSheet.create({
   frequencyLine: { flexDirection: 'row', alignItems: 'baseline' },
   frequencyValue: {
     color: '#FCFAFF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 42,
     lineHeight: 42,
     letterSpacing: -0.6,
@@ -633,7 +633,7 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     marginLeft: 7,
   },
-  frequencyCaption: { color: '#A6A4B4', fontSize: 10.5, lineHeight: 15, marginTop: 4 },
+  frequencyCaption: { color: '#A6A4B4', fontSize: 11.5, lineHeight: 16, marginTop: 4 },
   playButton: {
     minWidth: 106,
     minHeight: 50,
@@ -649,9 +649,9 @@ const styles = StyleSheet.create({
   },
   playButtonText: {
     color: '#0A0B1E',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 2,
+    letterSpacing: 1.7,
   },
   playGlyph: {
     width: 0,
@@ -742,9 +742,9 @@ const styles = StyleSheet.create({
   },
   spectrumCopy: { flex: 1, minWidth: 0 },
   spectrumNameRow: { flexDirection: 'row', alignItems: 'center' },
-  spectrumIndex: { fontSize: 8, fontWeight: '900', letterSpacing: 1.2, marginRight: 8 },
+  spectrumIndex: { fontSize: 10, fontWeight: '900', letterSpacing: 0.84, marginRight: 8 },
   spectrumName: { color: '#F8F6FC', fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  spectrumMeta: { color: '#A3A1B4', fontSize: 10.5, marginTop: 4 },
+  spectrumMeta: { color: '#A3A1B4', fontSize: 11.5, marginTop: 4 },
   tunedPill: {
     marginLeft: 8,
     borderWidth: 1,
@@ -752,14 +752,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
   },
-  tunedText: { fontSize: 7, fontWeight: '900', letterSpacing: 1.2 },
+  tunedText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.84 },
   hzBlock: { minWidth: 44, alignItems: 'flex-end', marginLeft: 8 },
   hzValue: {
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 18,
     lineHeight: 19,
   },
-  hzUnit: { color: '#A4A2B3', fontSize: 7, fontWeight: '800', letterSpacing: 1.2 },
+  hzUnit: { color: '#A4A2B3', fontSize: 10, fontWeight: '800', letterSpacing: 0.84 },
 
   readingCard: { marginTop: 14, padding: 19 },
   symbolWatermark: {
@@ -783,17 +783,17 @@ const styles = StyleSheet.create({
   },
   symbol: { fontSize: 29, lineHeight: 34, fontWeight: '500' },
   readingHeading: { flex: 1 },
-  readingEyebrow: { fontSize: 8, fontWeight: '900', letterSpacing: 1.7 },
+  readingEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.19 },
   readingTitle: {
     color: '#FCFAFF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 30,
     lineHeight: 31,
     marginTop: 3,
   },
   sanskritLine: {
     color: '#B1AFBE',
-    fontFamily: 'CormorantGaramond_500Medium_Italic',
+    fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 13,
     marginTop: 2,
   },
@@ -808,9 +808,9 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     marginTop: 18,
   },
-  microLabel: { color: '#A4A2B3', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.5 },
+  microLabel: { color: '#A4A2B3', fontSize: 10, fontWeight: '900', letterSpacing: 1.05 },
   affirmation: {
-    fontFamily: 'CormorantGaramond_500Medium_Italic',
+    fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 23,
     lineHeight: 26,
     marginTop: 3,
@@ -820,13 +820,13 @@ const styles = StyleSheet.create({
   bija: { fontFamily: 'Cinzel_700Bold', fontSize: 16, letterSpacing: 2.5, marginTop: 2 },
   pronunciation: {
     color: '#9F9DAF',
-    fontFamily: 'CormorantGaramond_500Medium_Italic',
+    fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 13,
     marginTop: 1,
   },
   detailPair: { flexDirection: 'row', gap: 16, marginTop: 17 },
   detailColumn: { flex: 1 },
-  detailValue: { color: '#C8C5D1', fontSize: 10.5, lineHeight: 16, marginTop: 5 },
+  detailValue: { color: '#C8C5D1', fontSize: 11.5, lineHeight: 17, marginTop: 5 },
   correspondenceGrid: {
     flexDirection: 'row',
     borderTopWidth: 1,
@@ -836,8 +836,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   correspondenceCell: { flex: 1 },
-  correspondenceValue: { fontSize: 10.5, lineHeight: 15, fontWeight: '600', marginTop: 4 },
-  contextNote: { color: '#A4A2B3', fontSize: 9, lineHeight: 14, marginTop: 17 },
+  correspondenceValue: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', marginTop: 4 },
+  contextNote: { color: '#A4A2B3', fontSize: 10, lineHeight: 14, marginTop: 17 },
 
   exploreDivider: {
     width: 1,
@@ -861,10 +861,10 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   doshaHeading: { flex: 1 },
-  doshaEyebrow: { fontSize: 8, fontWeight: '900', letterSpacing: 1.6 },
+  doshaEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.12 },
   doshaName: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25,
     lineHeight: 27,
     marginTop: 1,
@@ -879,8 +879,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8,9,25,0.31)',
   },
   doshaHzValue: { fontSize: 14, fontWeight: '800', letterSpacing: 0.3 },
-  doshaHzUnit: { color: '#A4A2B3', fontSize: 6.5, fontWeight: '900', letterSpacing: 1.2 },
-  qualities: { color: '#A4A2B2', fontSize: 10.5, letterSpacing: 0.5, marginTop: 13 },
+  doshaHzUnit: { color: '#A4A2B3', fontSize: 10, fontWeight: '900', letterSpacing: 0.84 },
+  qualities: { color: '#A4A2B2', fontSize: 11.5, letterSpacing: 0.5, marginTop: 13 },
   doshaDescription: { color: '#C0BECA', fontSize: 11, lineHeight: 17, marginTop: 7 },
   balanceRow: {
     flexDirection: 'row',
@@ -892,13 +892,13 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     gap: 10,
   },
-  balanceLabel: { color: '#A4A2B3', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.3 },
-  balanceTechnique: { fontSize: 10.5, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
+  balanceLabel: { color: '#A4A2B3', fontSize: 10, fontWeight: '900', letterSpacing: 0.91 },
+  balanceTechnique: { fontSize: 11.5, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
   activeDoshaRule: { height: 2, borderRadius: 1, marginTop: 13 },
   footerNote: {
     color: '#A4A2B3',
-    fontSize: 9.5,
-    lineHeight: 15,
+    fontSize: 11,
+    lineHeight: 16,
     textAlign: 'center',
     paddingHorizontal: 22,
     marginTop: 23,

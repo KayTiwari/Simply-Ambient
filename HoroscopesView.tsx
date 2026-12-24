@@ -11,6 +11,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Circle as SvgCircle, Path as SvgPath } from 'react-native-svg';
@@ -25,6 +26,7 @@ import {
   Eye,
   Fire,
   Flashlight,
+  Cards,
   FlowerLotus,
   Footprints,
   GlobeHemisphereWest,
@@ -141,7 +143,7 @@ function stripLeadingDate(text: string): string {
 // buckets on purpose; nobody needs minute-perfect cache telemetry here.
 function freshnessLabel(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60000);
-  if (mins < 5) return 'Updated just now';
+  if (mins < 5) return 'Just updated';
   if (mins < 60) return `Updated ${mins}m ago`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `Updated ${hours}h ago`;
@@ -304,6 +306,8 @@ export default function HoroscopesView({
   zodiac, mySign, lunar, onSelectMyZodiac, toneIsPlaying, beatHz,
 }: Props) {
   const insets = useSafeAreaInsets();
+  // Under this width the longest sign names would break mid-word.
+  const narrow = useWindowDimensions().width < 370;
   const [readingMode, setReadingMode] = useState<ReadingMode>('horoscope');
   const [modeRowWidth, setModeRowWidth] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -379,7 +383,7 @@ export default function HoroscopesView({
 
     Animated.timing(modePosition, {
       toValue: nextIndex,
-      duration: 280,
+      duration: 480,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
     }).start();
@@ -763,6 +767,7 @@ export default function HoroscopesView({
                     <View
                       style={[
                         styles.modeGlyphWrap,
+                        narrow && styles.modeGlyphWrapNarrow,
                         {
                           borderColor: item.color + (active ? '66' : '35'),
                           backgroundColor: active ? item.color + '10' : 'transparent',
@@ -772,7 +777,7 @@ export default function HoroscopesView({
                       <Text style={[styles.modeGlyph, { color: item.color }]}>{item.glyph}</Text>
                     </View>
                     <View style={styles.modeCopy}>
-                      <Text style={[styles.modeLabel, active && { color: item.color }]}>{item.label}</Text>
+                      <Text style={[styles.modeLabel, narrow && { letterSpacing: 0 }, active && { color: item.color }]}>{item.label}</Text>
                       <Text style={styles.modeHint}>{item.hint}</Text>
                     </View>
                   </TouchableOpacity>
@@ -793,12 +798,12 @@ export default function HoroscopesView({
           {/* Today / week / month widget */}
           <AmbientSurface accent={mySign.color} style={styles.todayCard}>
             <View style={styles.todayRow}>
-              <View style={[styles.signBadge, { borderColor: mySign.color + '88', backgroundColor: mySign.color + '16' }]}>
+              <View style={[styles.signBadge, narrow && styles.signBadgeNarrow, { borderColor: mySign.color + '88', backgroundColor: mySign.color + '16' }]}>
                 <Text style={[styles.signBadgeGlyph, { color: mySign.color }]}>{textGlyph(mySign.glyph)}</Text>
               </View>
-              <View style={{ flex: 1, marginLeft: 14 }}>
+              <View style={{ flex: 1, marginLeft: narrow ? 10 : 14 }}>
                 <Text style={[styles.todayLabel, { color: mySign.color }]}>YOUR SIGN</Text>
-                <Text style={styles.todaySignName}>{mySign.name}</Text>
+                <Text style={[styles.todaySignName, narrow && styles.todaySignNameNarrow]}>{mySign.name}</Text>
                 <Text style={styles.metaText}>
                   {mySign.element} · {mySign.qualities}
                 </Text>
@@ -1255,7 +1260,7 @@ export default function HoroscopesView({
               </View>
             ) : (
               <View style={styles.spreadEmpty}>
-                <Text style={styles.spreadEmptyGlyph}>⌁</Text>
+                <Cards size={30} color="#B39BE0" weight="duotone" />
                 <Text style={styles.spreadEmptyTitle}>No cards on the table yet.</Text>
                 <Text style={styles.spreadEmptyText}>Three is concise. Five adds context. Seven opens the widest lens.</Text>
               </View>
@@ -1417,7 +1422,7 @@ function CardFace({
         >
           {tarotDisplayName(name)}
         </Text>
-        <Text style={[styles.cardOrient, small && { fontSize: 7, letterSpacing: 1.2 }, { color: reversed ? '#D68097' : '#9DC7AC' }]}>
+        <Text style={[styles.cardOrient, small && { fontSize: 9, letterSpacing: 0.4 }, { color: reversed ? '#D68097' : '#9DC7AC' }]}>
           {reversed ? 'REVERSED' : 'UPRIGHT'}
         </Text>
       </View>
@@ -1464,10 +1469,11 @@ const styles = StyleSheet.create({
     width: 34, height: 34, borderRadius: 17, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center', marginRight: 9,
   },
+  modeGlyphWrapNarrow: { width: 28, height: 28, marginRight: 7 },
   modeGlyph: { fontSize: 17 },
   modeCopy: { flex: 1 },
-  modeLabel: { color: '#C1BFCE', fontSize: 9, fontWeight: '800', letterSpacing: 1.2 },
-  modeHint: { color: '#C2C2D2', fontSize: 9.5, marginTop: 2 },
+  modeLabel: { color: '#C1BFCE', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  modeHint: { color: '#C2C2D2', fontSize: 11, marginTop: 2 },
   modeContent: { width: '100%' },
 
   skyRule: { height: 1, marginTop: 16, backgroundColor: 'rgba(255,255,255,0.08)' },
@@ -1477,7 +1483,7 @@ const styles = StyleSheet.create({
   },
   moonCopy: { flex: 1, marginLeft: 12 },
   todayMoonName: {
-    color: '#F6F3FC', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F6F3FC', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, lineHeight: 23,
   },
   illuminationBadge: {
@@ -1485,20 +1491,20 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(7,8,23,0.22)',
   },
   illuminationNumber: { fontSize: 13, fontWeight: '800' },
-  illuminationLabel: { color: '#A1A2B5', fontSize: 7, fontWeight: '800', letterSpacing: 1.2, marginTop: 2 },
+  illuminationLabel: { color: '#A1A2B5', fontSize: 10, fontWeight: '800', letterSpacing: 0.84, marginTop: 2 },
   pickerSurface: { paddingVertical: 10, paddingLeft: 10 },
 
   manuscript: { padding: 20, minHeight: 220 },
   manuscriptHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  manuscriptKicker: { fontSize: 8.5, fontWeight: '800', letterSpacing: 1.7, flexShrink: 1 },
+  manuscriptKicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.33, flexShrink: 1 },
   manuscriptGlyph: { fontFamily: GLYPH_FONT, fontSize: 26, lineHeight: 30 },
   manuscriptRule: { height: 1, marginTop: 11, marginBottom: 17 },
   manuscriptBody: {
-    color: '#F2EEF8', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F2EEF8', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 19, lineHeight: 29, marginBottom: 18,
   },
   fallbackQuote: {
-    color: '#F2EEF8', fontFamily: 'CormorantGaramond_500Medium_Italic',
+    color: '#F2EEF8', fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 22, lineHeight: 31, textAlign: 'center', marginVertical: 16,
   },
   fallbackNote: {
@@ -1511,32 +1517,32 @@ const styles = StyleSheet.create({
   readingState: { minHeight: 146, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   stateGlyph: { color: '#B39BE0', fontSize: 28, marginBottom: 8 },
   stateTitle: {
-    color: '#F5F2FB', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F5F2FB', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 19, lineHeight: 23, textAlign: 'center', marginTop: 10,
   },
   stateHint: { color: '#A1A2B5', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
 
   tarotRoomTitle: {
-    color: '#F8F4FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F8F4FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 23, lineHeight: 26, marginTop: 3,
   },
   deckChoiceCopy: { flex: 1 },
-  deckChoiceLabel: { color: '#A1A2B4', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
+  deckChoiceLabel: { color: '#A1A2B4', fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
   deckChoiceTitle: { color: '#DAD6E4', fontSize: 11.5, marginTop: 3 },
   deckChoiceState: {
     minWidth: 57, minHeight: 30, borderRadius: 15,
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  deckChoiceStateText: { color: '#A1A2B4', fontSize: 7.5, fontWeight: '800', letterSpacing: 1 },
+  deckChoiceStateText: { color: '#A1A2B4', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
   tarotStage: { alignItems: 'center', paddingTop: 5 },
   tarotPrompt: { width: '100%', marginTop: 17, gap: 8 },
   tarotPromptTitle: {
-    color: '#F2EFF8', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F2EFF8', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 18, textAlign: 'center',
   },
   tarotPromptText: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, textAlign: 'center', marginBottom: 3 },
   tarotInterpretation: { width: '100%', marginTop: 18 },
-  tarotInterpretationLabel: { color: '#B39BE0', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, textAlign: 'center' },
+  tarotInterpretationLabel: { color: '#B39BE0', fontSize: 10, fontWeight: '800', letterSpacing: 1.19, textAlign: 'center' },
 
   spreadRoom: { padding: 16 },
   spreadChoiceHeader: {
@@ -1544,13 +1550,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  spreadChoiceLabel: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7 },
+  spreadChoiceLabel: { color: '#9F94BA', fontSize: 10, fontWeight: '800', letterSpacing: 1.19 },
   spreadGuide: { color: '#A1A2B5', fontSize: 11, fontStyle: 'italic', textAlign: 'center', marginTop: 15 },
-  spreadReadHeading: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 2 },
+  spreadReadHeading: { color: '#9F94BA', fontSize: 10, fontWeight: '800', letterSpacing: 1.19, marginBottom: 2 },
   spreadEmpty: { minHeight: 150, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22 },
-  spreadEmptyGlyph: { color: '#B39BE0', fontSize: 29 },
   spreadEmptyTitle: {
-    color: '#F3F0F8', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F3F0F8', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 19, marginTop: 9, textAlign: 'center',
   },
   spreadEmptyText: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 5 },
@@ -1560,7 +1565,7 @@ const styles = StyleSheet.create({
   closingGlyph: { fontSize: 16, marginHorizontal: 10 },
   todayCard: { padding: 18 },
   todayLabel: {
-    color: '#A1A2B5', fontSize: 8, letterSpacing: 1.6, fontWeight: '800',
+    color: '#A1A2B5', fontSize: 10, letterSpacing: 1.12, fontWeight: '800',
     marginBottom: 3,
   },
   todayRow: { flexDirection: 'row', alignItems: 'center' },
@@ -1576,12 +1581,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
     marginLeft: 8,
   },
-  changeSignText: { color: '#ffffff88', fontSize: 9, letterSpacing: 1.4, fontWeight: '700' },
+  changeSignText: { color: '#ffffff88', fontSize: 10, letterSpacing: 1.09, fontWeight: '700' },
   todaySignName: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 30, letterSpacing: 1,
   },
+  signBadgeNarrow: { width: 44, height: 44, borderRadius: 22 },
+  todaySignNameNarrow: { fontSize: 23, letterSpacing: 0 },
   metaText: { color: '#A1A2B4', fontSize: 11, letterSpacing: 0.5, marginTop: 2 },
 
   periodRow: {
@@ -1612,13 +1619,13 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     zIndex: 1,
   },
-  periodText: { color: '#A1A2B4', fontSize: 9.5, letterSpacing: 1.5, fontWeight: '800' },
+  periodText: { color: '#A1A2B4', fontSize: 11, letterSpacing: 1.27, fontWeight: '800' },
 
   todayMoon: {
     flexDirection: 'row', alignItems: 'center',
     marginTop: 15,
   },
-  todayMoonText: { color: '#A1A2B5', fontSize: 10.5, letterSpacing: 0.3, marginTop: 1 },
+  todayMoonText: { color: '#A1A2B5', fontSize: 11.5, letterSpacing: 0.3, marginTop: 1 },
 
   zodiacRow: { paddingRight: 12, paddingVertical: 4 },
   zodiacChip: {
@@ -1632,13 +1639,13 @@ const styles = StyleSheet.create({
   },
   zGlyph: { fontSize: 26, lineHeight: 32, fontFamily: GLYPH_FONT },
   zName: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 2, letterSpacing: 0.5 },
-  zElement: { fontSize: 9, letterSpacing: 1, fontWeight: '600', marginTop: 2 },
+  zElement: { fontSize: 10, letterSpacing: 0.78, fontWeight: '600', marginTop: 2 },
 
   footnote: {
-    width: '100%', color: '#A1A2B4', fontSize: 10.5, textAlign: 'center',
-    marginTop: 7, paddingHorizontal: 12, fontStyle: 'italic', lineHeight: 16,
+    width: '100%', color: '#A1A2B4', fontSize: 11.5, textAlign: 'center',
+    marginTop: 7, paddingHorizontal: 12, fontStyle: 'italic', lineHeight: 17,
   },
-  cardLabel: { color: '#A39ABB', fontSize: 8, letterSpacing: 1.8, fontWeight: '800' },
+  cardLabel: { color: '#A39ABB', fontSize: 10, letterSpacing: 1.26, fontWeight: '800' },
   tarotCard: { padding: 18 },
   tarotHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   tarotRefreshBtn: {
@@ -1647,7 +1654,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
   tarotMeaningLead: {
-    color: '#F0ECF7', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F0ECF7', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 18, lineHeight: 27,
     textAlign: 'center', marginTop: 12, marginBottom: 10,
   },
@@ -1665,9 +1672,9 @@ const styles = StyleSheet.create({
   },
   imageryToggleOpen: { borderColor: 'rgba(179,155,224,0.5)' },
   imageryBody: { paddingTop: 14, paddingHorizontal: 4, paddingBottom: 2 },
-  imageryLabel: { color: '#9F94BA', fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 6 },
+  imageryLabel: { color: '#9F94BA', fontSize: 10, fontWeight: '800', letterSpacing: 1.19, marginBottom: 6 },
   imageryKeywords: {
-    color: '#D6D2E0', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#D6D2E0', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 15.5, lineHeight: 22, marginBottom: 16,
   },
   imageryText: { color: '#A3A4B8', fontSize: 12.5, lineHeight: 20, marginBottom: 11 },
@@ -1682,15 +1689,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   spreadBtnText: { color: '#ffffffdd', fontSize: 15, fontWeight: '700', letterSpacing: 0.4 },
-  spreadBtnSub: { color: '#ffffff8C', fontSize: 10, fontWeight: '600', marginTop: 2, letterSpacing: 0.4 },
+  spreadBtnSub: { color: '#ffffff8C', fontSize: 11, fontWeight: '600', marginTop: 2, letterSpacing: 0.4 },
   spreadGrid: {
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center',
     columnGap: 8, rowGap: 14, marginTop: 14,
   },
   spreadSlot: { alignItems: 'center' },
   spreadPos: {
-    color: '#C6B6EC', fontSize: 9, fontWeight: '800',
-    letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 6,
+    color: '#C6B6EC', fontSize: 10, fontWeight: '800',
+    letterSpacing: 1.09, textTransform: 'uppercase', marginBottom: 6,
   },
   spreadReadList: {
     marginTop: 18, gap: 13, paddingTop: 15,
@@ -1698,7 +1705,7 @@ const styles = StyleSheet.create({
   },
   spreadReadItem: { borderLeftWidth: 2, borderLeftColor: '#B39BE0', paddingLeft: 11 },
   spreadReadMeaning: {
-    color: '#C6C2D0', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#C6C2D0', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 15, lineHeight: 21, marginTop: 3,
   },
   arcanaToggle: {
@@ -1752,17 +1759,17 @@ const styles = StyleSheet.create({
   cardArchetype: {
     maxWidth: 116,
     color: '#C9A96B',
-    fontSize: 7.5,
+    fontSize: 10,
     fontWeight: '900',
-    letterSpacing: 1.35,
+    letterSpacing: 0.94,
     marginTop: 5,
     textAlign: 'center',
   },
   cardFaceName: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 21, lineHeight: 26,
     textAlign: 'center', paddingHorizontal: 8,
   },
-  cardOrient: { fontSize: 9, fontWeight: '800', letterSpacing: 2 },
+  cardOrient: { fontSize: 10, fontWeight: '800', letterSpacing: 1.56 },
 });

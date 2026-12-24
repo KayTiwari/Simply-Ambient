@@ -12,6 +12,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ShieldCheck } from 'phosphor-react-native';
 
 import {
   AmbientSurface,
@@ -382,7 +383,7 @@ export default function OnboardingView({
               <View style={styles.pageBody}>
                 <AmbientSurface accent="#9DC7AC" quiet style={styles.privacyCard}>
                   <View style={styles.privacyMark}>
-                    <Text style={styles.privacyMarkText}>⌁</Text>
+                    <ShieldCheck size={22} color="#9DC7AC" weight="duotone" />
                   </View>
                   <View style={styles.privacyCopy}>
                     <Text style={styles.privacyTitle}>Private by default</Text>
@@ -800,8 +801,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   progressMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  progressLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 1.8 },
-  progressCount: { color: '#A4A2B1', fontSize: 8, fontWeight: '800', letterSpacing: 1.2 },
+  progressLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 1.26 },
+  progressCount: { color: '#A4A2B1', fontSize: 10, fontWeight: '800', letterSpacing: 0.84 },
   progressRail: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 9 },
   progressSegment: {
     flex: 1,
@@ -841,10 +842,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   welcomeCore: { width: 9, height: 9, borderRadius: 5, shadowOpacity: 0.8, shadowRadius: 14 },
-  welcomeEyebrow: { fontSize: 8.5, fontWeight: '900', letterSpacing: 2.2 },
+  welcomeEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.72 },
   welcomeStatement: {
     color: '#FCFAFF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 34,
     lineHeight: 35,
     letterSpacing: 0.1,
@@ -870,10 +871,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 13,
   },
-  headphoneGlyphText: { color: '#8FB8DE', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  headphoneGlyphText: { color: '#8FB8DE', fontSize: 10, fontWeight: '900', letterSpacing: 0.78 },
   headphoneCopy: { flex: 1 },
   headphoneTitle: { color: '#F6F4FA', fontSize: 13, fontWeight: '700' },
-  headphoneBody: { color: '#A6A4B3', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
+  headphoneBody: { color: '#A6A4B3', fontSize: 11.5, lineHeight: 16, marginTop: 3 },
 
   primaryButton: {
     minHeight: 56,
@@ -888,7 +889,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
-  primaryButtonText: { color: '#090A1C', fontSize: 10, fontWeight: '900', letterSpacing: 2.5 },
+  primaryButtonText: { color: '#090A1C', fontSize: 11, fontWeight: '900', letterSpacing: 2.12 },
   primaryButtonTextDisabled: { color: '#777585' },
   primaryArrow: { color: '#090A1C', fontSize: 18, lineHeight: 20 },
   secondaryButton: {
@@ -908,12 +909,12 @@ const styles = StyleSheet.create({
   },
   safetySectionLast: { borderBottomWidth: 0 },
   safetyHeadingRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  safetyNumber: { fontSize: 8, fontWeight: '900', letterSpacing: 1.4, marginRight: 9 },
-  safetyLabel: { color: '#D8D5DF', fontSize: 9, letterSpacing: 1.8, fontWeight: '800' },
+  safetyNumber: { fontSize: 10, fontWeight: '900', letterSpacing: 0.98, marginRight: 9 },
+  safetyLabel: { color: '#D8D5DF', fontSize: 10, letterSpacing: 1.4, fontWeight: '800' },
   safetyBody: { color: '#BCB9C7', fontSize: 11.5, lineHeight: 18 },
   acknowledgement: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 18, paddingHorizontal: 8 },
   ackRule: { width: 2, height: 34, borderRadius: 1, marginRight: 11, opacity: 0.65 },
-  safetyAck: { color: '#A4A2B1', fontSize: 10, fontStyle: 'italic', lineHeight: 16, flex: 1 },
+  safetyAck: { color: '#A4A2B1', fontSize: 11, fontStyle: 'italic', lineHeight: 16, flex: 1 },
 
   intentGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   intentTouch: { flexGrow: 1, flexBasis: '46%', borderRadius: 24 },
@@ -931,12 +932,12 @@ const styles = StyleSheet.create({
   intentCheck: { color: '#0B0B1F', fontSize: 11, fontWeight: '900' },
   intentLabel: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25,
     lineHeight: 27,
     marginTop: 15,
   },
-  intentBlurb: { color: '#A7A5B4', fontSize: 10.5, lineHeight: 15, marginTop: 4 },
+  intentBlurb: { color: '#A7A5B4', fontSize: 11.5, lineHeight: 16, marginTop: 4 },
 
   privacyCard: {
     minHeight: 84,
@@ -956,14 +957,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 13,
   },
-  privacyMarkText: { color: '#9DC7AC', fontSize: 25 },
   privacyCopy: { flex: 1 },
   privacyTitle: { color: '#F4F2F8', fontSize: 13, fontWeight: '700' },
-  privacyBody: { color: '#9F9DAC', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
+  privacyBody: { color: '#9F9DAC', fontSize: 11.5, lineHeight: 16, marginTop: 3 },
   formCard: { padding: 18, marginTop: 12 },
-  formEyebrow: { fontSize: 8.5, fontWeight: '900', letterSpacing: 2, marginBottom: 20 },
-  fieldLabel: { color: '#B0AEBB', fontSize: 8.5, letterSpacing: 1.7, fontWeight: '800' },
-  fieldHint: { color: '#A4A2B2', fontSize: 10, fontStyle: 'italic', marginTop: 5, marginBottom: 9 },
+  formEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.56, marginBottom: 20 },
+  fieldLabel: { color: '#B0AEBB', fontSize: 10, letterSpacing: 1.33, fontWeight: '800' },
+  fieldHint: { color: '#A4A2B2', fontSize: 11, fontStyle: 'italic', marginTop: 5, marginBottom: 9 },
   fieldInput: {
     color: '#F9F7FC',
     fontSize: 15,
@@ -983,9 +983,9 @@ const styles = StyleSheet.create({
   },
   optionalPill: {
     color: '#A4A2B2',
-    fontSize: 7,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
+    letterSpacing: 0.84,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.10)',
     borderRadius: 999,
@@ -1009,8 +1009,8 @@ const styles = StyleSheet.create({
   },
   profileFootnote: {
     color: '#A4A2B1',
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 11,
+    lineHeight: 16,
     textAlign: 'center',
     paddingHorizontal: 16,
     marginTop: 14,
@@ -1019,35 +1019,35 @@ const styles = StyleSheet.create({
   pathHero: { minHeight: 116, padding: 17, flexDirection: 'row', alignItems: 'center' },
   pathGlyph: { width: 62, fontSize: 47, lineHeight: 54, textAlign: 'center', marginRight: 12 },
   pathHeroCopy: { flex: 1 },
-  pathEyebrow: { fontSize: 8, fontWeight: '900', letterSpacing: 1.8 },
+  pathEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.26 },
   pathTitle: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 28,
     lineHeight: 30,
     marginTop: 2,
   },
-  pathBlurb: { color: '#A7A5B4', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
+  pathBlurb: { color: '#A7A5B4', fontSize: 11.5, lineHeight: 16, marginTop: 3 },
   recommendationStack: { gap: 10 },
   recRow: { padding: 16 },
   recTopRow: { flexDirection: 'row', alignItems: 'center' },
-  recIndex: { fontSize: 8, fontWeight: '900', letterSpacing: 1.3, marginRight: 8 },
-  recLabel: { fontSize: 8, letterSpacing: 1.7, fontWeight: '900', flex: 1 },
-  recWhere: { color: '#A4A2B1', fontSize: 9, fontStyle: 'italic' },
+  recIndex: { fontSize: 10, fontWeight: '900', letterSpacing: 0.91, marginRight: 8 },
+  recLabel: { fontSize: 10, letterSpacing: 1.19, fontWeight: '900', flex: 1 },
+  recWhere: { color: '#A4A2B1', fontSize: 10, fontStyle: 'italic' },
   recTitle: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 23,
     lineHeight: 26,
     marginTop: 11,
   },
-  recReason: { color: '#AAA8B6', fontSize: 10.5, lineHeight: 16, marginTop: 3 },
-  outro: { color: '#A4A2B1', fontSize: 10.5, lineHeight: 16, textAlign: 'center', marginTop: 17, paddingHorizontal: 14 },
+  recReason: { color: '#AAA8B6', fontSize: 11.5, lineHeight: 17, marginTop: 3 },
+  outro: { color: '#A4A2B1', fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: 17, paddingHorizontal: 14 },
   fallbackCard: { minHeight: 260, padding: 22, alignItems: 'center', justifyContent: 'center' },
   fallbackGlyph: { fontSize: 45, marginBottom: 13 },
   fallbackTitle: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 31,
   },
   fallbackBody: { color: '#AAA8B6', fontSize: 11, lineHeight: 17, textAlign: 'center', marginTop: 6 },
@@ -1055,18 +1055,18 @@ const styles = StyleSheet.create({
   tipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tipCard: { flexGrow: 1, flexBasis: '46%', minHeight: 181, padding: 15 },
   tipTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tipIndex: { fontSize: 8, fontWeight: '900', letterSpacing: 1.3 },
+  tipIndex: { fontSize: 10, fontWeight: '900', letterSpacing: 0.91 },
   tipDot: { width: 5, height: 5, borderRadius: 3 },
-  tipLabel: { color: '#E8E5ED', fontSize: 9, fontWeight: '900', letterSpacing: 1.5, marginTop: 24 },
-  tipBody: { color: '#A5A3B1', fontSize: 10, lineHeight: 15.5, marginTop: 8 },
+  tipLabel: { color: '#E8E5ED', fontSize: 10, fontWeight: '900', letterSpacing: 1.17, marginTop: 24 },
+  tipBody: { color: '#A5A3B1', fontSize: 11, lineHeight: 15.5, marginTop: 8 },
   readyCard: { padding: 19, marginTop: 12 },
-  readyEyebrow: { fontSize: 8, fontWeight: '900', letterSpacing: 1.8 },
+  readyEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.26 },
   readyTitle: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 29,
     lineHeight: 31,
     marginTop: 6,
   },
-  readyBody: { color: '#A6A4B2', fontSize: 10.5, lineHeight: 16, marginTop: 5 },
+  readyBody: { color: '#A6A4B2', fontSize: 11.5, lineHeight: 17, marginTop: 5 },
 });
