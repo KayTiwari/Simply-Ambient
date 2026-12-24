@@ -27,7 +27,8 @@ import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ClearPanel, HairlinePlate } from './Panels';
 import { HzRipples } from './HzRipples';
-import { useYoyo } from './motion';
+import { CeilingFanIcon, DeskFanIcon, VentIcon } from './SoundIcons';
+import { useReduceMotion, useYoyo } from './motion';
 import {
   createAudioPlayer,
   setAudioModeAsync,
@@ -63,9 +64,6 @@ import {
   AirplaneTilt,
   Train,
   Fan,
-  Aperture,
-  Target,
-  Rows,
   Play,
   Pause,
   type IconProps,
@@ -239,11 +237,11 @@ function DialogHost() {
     toastSink = (t) => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast(t);
-      Animated.timing(toastOpacity, { toValue: 1, duration: 160, useNativeDriver: true }).start();
+      Animated.timing(toastOpacity, { toValue: 1, duration: 480, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
       toastTimerRef.current = setTimeout(() => {
-        Animated.timing(toastOpacity, { toValue: 0, duration: 260, useNativeDriver: true })
+        Animated.timing(toastOpacity, { toValue: 0, duration: 560, easing: Easing.inOut(Easing.cubic), useNativeDriver: true })
           .start(({ finished }) => { if (finished) setToast(null); });
-      }, 2600);
+      }, 3000);
     };
     confirmSink = (c) => setConfirm(c);
     return () => {
@@ -667,7 +665,7 @@ const SOUNDSCAPES: Soundscape[] = [
   { id: 'fire',   name: 'Hearth',         blurb: 'A campfire bed with natural ember crackle.',            color: '#E0A470',   Icon: Campfire },
   { id: 'white',  name: 'White Noise',    blurb: 'Even masking for busy rooms and brittle silence.',          color: '#FFFFFF', Icon: WaveSquare },
   { id: 'pink',   name: 'Pink Noise',     blurb: 'Softer masking with less edge than white noise.',           color: '#E0BFCB',   Icon: WaveSine },
-  { id: 'brown',  name: 'Brown Noise',    blurb: 'Low, dense, and grounding for a heavy nervous system.',     color: '#8A6B4A',   Icon: WaveTriangle },
+  { id: 'brown',  name: 'Brown Noise',    blurb: 'Low, dense, and grounding for a heavy nervous system.',     color: '#C49C74',   Icon: WaveTriangle },
   { id: 'green',  name: 'Green Noise',    blurb: 'The middle of the range, with the hiss and rumble taken out.', color: '#93C08B', Icon: WaveSawtooth },
   { id: 'breeze', name: 'Night Breeze',   blurb: 'A soft, low-passed current that rises and settles slowly.',  color: '#A7C7C1',   Icon: Wind },
   { id: 'night',  name: 'Summer Night',   blurb: 'Quiet night air with crickets softened into the distance.', color: '#AFA6DA',   Icon: MoonStars },
@@ -677,9 +675,9 @@ const SOUNDSCAPES: Soundscape[] = [
   { id: 'cabin',  name: 'Airplane Cabin', blurb: 'Steady low cabin air for private focus while everything moves.', color: '#9FB4C7', Icon: AirplaneTilt },
   { id: 'train',  name: 'Night Train',    blurb: 'Muted rail sway and low motion for a slow journey inward.',  color: '#B3A2C2',   Icon: Train },
   { id: 'boxfan', name: 'Box Fan',        blurb: 'A window fan on a warm night, blades chopping steady air.',  color: '#A9B8C4',   Icon: Fan },
-  { id: 'ceilingfan', name: 'Ceiling Fan', blurb: 'Slow blades overhead, a soft whoosh passing side to side.', color: '#C4B39A',  Icon: Aperture },
-  { id: 'deskfan', name: 'Desk Fan',      blurb: 'A small oscillating fan sweeping the room and back.',        color: '#9FC2B8',   Icon: Target },
-  { id: 'vent',   name: 'Vent Hum',       blurb: 'Duct air and mains hum, the sound of an empty building.',    color: '#B0A8B9',   Icon: Rows },
+  { id: 'ceilingfan', name: 'Ceiling Fan', blurb: 'Slow blades overhead, a soft whoosh passing side to side.', color: '#C4B39A',  Icon: CeilingFanIcon },
+  { id: 'deskfan', name: 'Desk Fan',      blurb: 'A small oscillating fan sweeping the room and back.',        color: '#9FC2B8',   Icon: DeskFanIcon },
+  { id: 'vent',   name: 'Vent Hum',       blurb: 'Duct air and mains hum, the sound of an empty building.',    color: '#B0A8B9',   Icon: VentIcon },
   { id: 'dryer',  name: 'Tumble Dryer',   blurb: 'Warm, slow turning, with soft clothes landing each time round.', color: '#D0A99A', Icon: WashingMachine },
   { id: 'purr',   name: 'Cat Purr',       blurb: 'A cat asleep beside you, purring in and out with each breath.', color: '#DDB089',  Icon: Cat },
   { id: 'bowls',  name: 'Singing Bowls',  blurb: 'Three low bowls, struck slowly and left to ring.',           color: '#D9BE7C',   Icon: Bell },
@@ -789,7 +787,8 @@ type Palette = {
   accent: string;
 };
 const PALETTES: Record<BandKey, Palette> = {
-  none:   { base: ['#1d1d2a', '#2a2a3a', '#1d1d2a'], waves: ['#2a2a3a', '#36364a', '#4a4a5e'], accent: '#9aa0b4' },
+  // Before anything is chosen: a quiet indigo night that a tone then lights.
+  none:   { base: ['#12142c', '#1c2048', '#12142c'], waves: ['#181b3a', '#282d5c', '#383f78'], accent: '#5F69A8' },
   delta:  { base: ['#0a1240', '#1a2a78', '#0a1240'], waves: ['#172056', '#243596', '#8F97DE'], accent: '#8F97DE' },
   theta:  { base: ['#1a0a3a', '#3a1276', '#1a0a3a'], waves: ['#28115a', '#4a2096', '#A498E8'], accent: '#A498E8' },
   alpha:  { base: ['#0a2a4a', '#125878', '#0a2a4a'], waves: ['#0e3458', '#206a96', '#8FB8DE'], accent: '#8FB8DE' },
@@ -1552,30 +1551,38 @@ class WebSoundscapeEngine {
 //   ManifestQuote
 // ---------------------------------------------------------------------------
 
+// Every fade keeps the display awake on an otherwise idle page, so Android
+// takes a shorter one and holds each line longer.
+const QUOTE_FADE_MS = Platform.OS === 'android' ? 700 : 1200;
+const QUOTE_HOLD_MS = Platform.OS === 'android' ? 14000 : 9000;
+
 function ManifestQuote() {
   // Random starting point; a fixed start would mean the deep cuts in a
   // 100+ quote pool are almost never seen.
   const [idx, setIdx] = useState(() => Math.floor(Math.random() * QUOTES.length));
   const fade = useRef(new Animated.Value(1)).current;
+  const reduceMotion = useReduceMotion();
   useEffect(() => {
     let cancelled = false;
     const tick = () => {
-      // Android swaps without the fade. A 2.4s opacity ramp every 9 seconds
-      // kept the render pipeline waking on the idle Tones page, and a
-      // one-frame text swap costs nothing.
-      if (Platform.OS === 'android') {
+      if (reduceMotion) {
         setIdx(i => (i + 1) % QUOTES.length);
         return;
       }
-      Animated.timing(fade, { toValue: 0, duration: 1200, useNativeDriver: true }).start(() => {
-        if (cancelled) return;
+      Animated.timing(fade, { toValue: 0, duration: QUOTE_FADE_MS, easing: Easing.inOut(Easing.sin), useNativeDriver: true }).start(({ finished }) => {
+        if (cancelled || !finished) return;
         setIdx(i => (i + 1) % QUOTES.length);
-        Animated.timing(fade, { toValue: 1, duration: 1200, useNativeDriver: true }).start();
+        Animated.timing(fade, { toValue: 1, duration: QUOTE_FADE_MS, easing: Easing.inOut(Easing.sin), useNativeDriver: true }).start();
       });
     };
-    const interval = setInterval(tick, 9000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [fade]);
+    const interval = setInterval(tick, QUOTE_HOLD_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      fade.stopAnimation();
+      fade.setValue(1);
+    };
+  }, [fade, reduceMotion]);
   return (
     <Animated.Text style={[styles.quote, { opacity: fade }]}>
       “{QUOTES[idx]}”
@@ -1843,7 +1850,7 @@ function AppContent() {
     const raf = requestAnimationFrame(() => {
       Animated.timing(tabFade, {
         toValue: 1,
-        duration: 320,
+        duration: 540,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
@@ -2249,7 +2256,8 @@ function AppContent() {
     ? `${activeRoutineStep.bandTarget.charAt(0).toUpperCase()}${activeRoutineStep.bandTarget.slice(1)} · ${activeRoutineStep.targetHz} Hz`
     : null;
   const beatColor =
-    activeBand === 'none' ? '#9aa0b4' :
+    // At rest the controls already wear the color of the beat they will play.
+    activeBand === 'none' ? band.color :
     activeChakra ? activeChakra.color :
     activeBand === 'tuning' ? PALETTES.tuning.accent :
     PALETTES[activeBand]?.accent ?? band.color;
@@ -5125,7 +5133,7 @@ const styles = StyleSheet.create({
   freqAffirmationCard: { marginBottom: 20, minHeight: 92 },
   freqAffirmationTopline: { flexDirection: 'row', alignItems: 'center' },
   freqAffirmationRule: { width: 18, height: 2, borderRadius: 1, marginRight: 8 },
-  freqAffirmationLabel: { flex: 1, fontSize: 8.5, fontWeight: '900', letterSpacing: 1.8 },
+  freqAffirmationLabel: { flex: 1, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
   freqAffirmationGlyph: { fontSize: 13 },
 
   header: { alignItems: 'center', marginBottom: 22, paddingTop: 6 },
@@ -5137,27 +5145,27 @@ const styles = StyleSheet.create({
   },
   ambience: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 38,
     letterSpacing: 2.5,
     textAlign: 'center',
     lineHeight: 44,
   },
   title: {
-    color: '#ffffff99', fontSize: 10, fontWeight: '400',
-    letterSpacing: 4, textAlign: 'center', lineHeight: 16,
+    color: '#ffffff99', fontSize: 11, fontWeight: '400',
+    letterSpacing: 2.8, textAlign: 'center', lineHeight: 16,
     textTransform: 'uppercase',
     marginTop: 2,
   },
   dividerRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
   dividerLine: { width: 28, height: 1, backgroundColor: 'rgba(255,255,255,0.35)' },
   subtitle: {
-    color: '#ffffffaa', fontSize: 10, letterSpacing: 4,
+    color: '#ffffffaa', fontSize: 11, letterSpacing: 3.4,
     marginHorizontal: 14, fontStyle: 'italic', textTransform: 'lowercase',
   },
   quote: {
     color: '#F2EFF8',
-    fontFamily: 'CormorantGaramond_500Medium_Italic',
+    fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 18, lineHeight: 23,
     marginTop: 9, letterSpacing: 0.2, textAlign: 'left',
     paddingHorizontal: 0, fontWeight: '400',
@@ -5205,7 +5213,7 @@ const styles = StyleSheet.create({
   signalReadoutCenter: {
     borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
   },
-  signalReadoutLabel: { color: '#A3A3B5', fontSize: 8, fontWeight: '800', letterSpacing: 1.5 },
+  signalReadoutLabel: { color: '#A3A3B5', fontSize: 10, fontWeight: '800', letterSpacing: 1.05 },
   signalReadoutValue: { color: '#F6F3FA', fontSize: 12, fontWeight: '700', marginTop: 4 },
   primarySessionBtn: {
     minHeight: 58,
@@ -5260,12 +5268,12 @@ const styles = StyleSheet.create({
     alignItems: 'center', paddingHorizontal: 4, marginTop: 6,
   },
   rangeText: { color: '#ffffff8C', fontSize: 11 },
-  rangeHint: { color: '#ffffff8C', fontSize: 10, fontStyle: 'italic' },
+  rangeHint: { color: '#ffffff8C', fontSize: 11, fontStyle: 'italic' },
   minMaxRow: {
     flexDirection: 'row', justifyContent: 'space-between',
     paddingHorizontal: 4, marginTop: -2,
   },
-  minMaxText: { color: '#ffffff8C', fontSize: 9, letterSpacing: 0.5 },
+  minMaxText: { color: '#ffffff8C', fontSize: 10, letterSpacing: 0.5 },
   adjBtn: {
     paddingHorizontal: 14, paddingVertical: 5,
     borderWidth: 1, borderRadius: 999,
@@ -5308,7 +5316,7 @@ const styles = StyleSheet.create({
 
   mixerCard: { padding: 18, marginBottom: 2 },
   sleepRow: { marginHorizontal: 0 },
-  sleepLabel: { color: '#ffffff99', fontSize: 10, letterSpacing: 2, fontWeight: '600', marginBottom: 8 },
+  sleepLabel: { color: '#ffffff99', fontSize: 11, letterSpacing: 1.7, fontWeight: '600', marginBottom: 8 },
   sleepPills: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   sleepPill: {
     paddingHorizontal: 12, paddingVertical: 6,
@@ -5375,7 +5383,7 @@ const styles = StyleSheet.create({
   },
 
   mixerDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.09)', marginVertical: 20 },
-  mixerLabel: { color: '#9DC7AC', fontSize: 10, letterSpacing: 2, fontWeight: '700', marginBottom: 10 },
+  mixerLabel: { color: '#9DC7AC', fontSize: 11, letterSpacing: 1.7, fontWeight: '700', marginBottom: 10 },
   bgCard: { marginTop: 0 },
   bgPickBtn: {
     backgroundColor: 'rgba(255,255,255,0.06)',
@@ -5404,7 +5412,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#9DC7AC',
   },
   bgPlayText: { color: '#0B0B1F', fontSize: 18, fontWeight: '700' },
-  bgVolLabel: { color: '#ffffff80', fontSize: 10, letterSpacing: 1.5, fontWeight: '600', marginBottom: 2 },
+  bgVolLabel: { color: '#ffffff80', fontSize: 11, letterSpacing: 1.27, fontWeight: '600', marginBottom: 2 },
 
   footnote: {
     color: '#ffffff8C', fontSize: 12, textAlign: 'center',
@@ -5519,9 +5527,9 @@ const styles = StyleSheet.create({
   miniBody: { flex: 1, marginHorizontal: 12, justifyContent: 'center', minHeight: 52 },
   miniStatusRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
   miniStatusDot: { width: 5, height: 5, borderRadius: 3, marginRight: 6 },
-  miniStatus: { fontSize: 7.5, fontWeight: '900', letterSpacing: 1.5 },
+  miniStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 1.05 },
   miniTitle: { color: '#fff', fontSize: 13.5, fontWeight: '800', letterSpacing: 0.25 },
-  miniMeta: { color: '#A5A3B2', fontSize: 10.5, marginTop: 2 },
+  miniMeta: { color: '#A5A3B2', fontSize: 11.5, marginTop: 2 },
   miniRoutineTrack: {
     flexDirection: 'row', gap: 6, marginTop: 6,
   },
@@ -5536,14 +5544,14 @@ const styles = StyleSheet.create({
   },
   miniRoutineStepTopline: { flexDirection: 'row', alignItems: 'center' },
   miniRoutineStepNumber: {
-    color: '#A2A2B4', fontSize: 7, fontWeight: '900', letterSpacing: 0.8,
+    color: '#A2A2B4', fontSize: 10, fontWeight: '900', letterSpacing: 0.56,
     marginRight: 5,
   },
   miniRoutineStepLabel: {
-    flex: 1, color: '#A4A3B2', fontSize: 7.5, fontWeight: '800', letterSpacing: 0.65,
+    flex: 1, color: '#A4A3B2', fontSize: 10, fontWeight: '800', letterSpacing: 0.65,
   },
   miniRoutineStepTime: {
-    color: '#A4A3B2', fontSize: 8, fontWeight: '800', letterSpacing: 0.7,
+    color: '#A4A3B2', fontSize: 10, fontWeight: '800', letterSpacing: 0.7,
     marginTop: 2,
   },
   miniStopBtn: {
@@ -5617,7 +5625,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'transparent',
   },
   tabLabel: { fontSize: 10.5, letterSpacing: 0.4, fontWeight: '700' },
-  tabLabelCompact: { fontSize: 9.5, letterSpacing: 0 },
+  tabLabelCompact: { fontSize: 10, letterSpacing: 0 },
   tabScrollEdge: {
     position: 'absolute',
     top: 0,
@@ -5645,8 +5653,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', marginTop: 4,
   },
-  beatSliderLabel: { color: '#ffffffA6', fontSize: 10, letterSpacing: 2, fontWeight: '600' },
-  beatSliderHint: { color: '#ffffff8C', fontSize: 10, fontStyle: 'italic' },
+  beatSliderLabel: { color: '#ffffffA6', fontSize: 11, letterSpacing: 1.7, fontWeight: '600' },
+  beatSliderHint: { color: '#ffffff8C', fontSize: 11, fontStyle: 'italic' },
   advancedToggle: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingVertical: 10, paddingHorizontal: 16,

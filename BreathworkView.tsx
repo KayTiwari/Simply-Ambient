@@ -223,8 +223,10 @@ function MalaCounter({ accent }: { accent: string }) {
           <Text style={styles.malaTitle}>One bead at a time</Text>
         </View>
         <View style={[styles.malaCountSeal, { borderColor: accent + '55', backgroundColor: accent + '10' }]}>
-          <Text style={[styles.malaCountText, { color: accent }]}>{count}</Text>
-          <Text style={styles.malaTargetText}>/ {target}</Text>
+          <View style={styles.malaCountLine}>
+            <Text style={[styles.malaCountText, { color: accent }]}>{count}</Text>
+            <Text style={styles.malaTargetText}>/ {target}</Text>
+          </View>
         </View>
       </View>
       <Text style={styles.malaIntro}>Keep a tactile count through breath, mantra, or meditation.</Text>
@@ -365,7 +367,7 @@ function TechniqueCard({
   onPress: () => void;
 }) {
   const Icon = technique.Icon;
-  const cadence = technique.phases.map(phase => `${phase.name} ${phase.seconds}s`).join('  ·  ');
+  const cadence = technique.phases.map(phase => `${phase.name} ${phase.seconds}s`).join(' · ');
   return (
     <TouchableOpacity
       activeOpacity={0.85}
@@ -602,7 +604,7 @@ function BreathSession({
   useEffect(() => {
     Animated.timing(visualFade, {
       toValue: visual === 'mandala' ? 1 : 0,
-      duration: 360,
+      duration: 700,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
     }).start();
@@ -1350,7 +1352,7 @@ const styles = StyleSheet.create({
     paddingVertical: 17,
     minHeight: 190,
   },
-  cardIndex: { fontSize: 8.5, fontWeight: '800', letterSpacing: 2.2, marginBottom: 4 },
+  cardIndex: { fontSize: 10, fontWeight: '800', letterSpacing: 1.72, marginBottom: 4 },
   cardRow: { flexDirection: 'row', alignItems: 'center' },
   cardIconSlot: {
     width: 54, height: 54, borderRadius: 18, marginRight: 13, borderWidth: 1,
@@ -1358,19 +1360,19 @@ const styles = StyleSheet.create({
   },
   cardCopy: { flex: 1, minWidth: 0 },
   cardName: {
-    color: '#FFFDFE', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FFFDFE', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25, lineHeight: 27, letterSpacing: 0.2,
   },
-  cardBlurb: { fontSize: 10, marginTop: 3, letterSpacing: 1.7, fontWeight: '700' },
+  cardBlurb: { fontSize: 11, marginTop: 3, letterSpacing: 1.44, fontWeight: '700' },
   cardDescription: { color: '#B9B6C6', fontSize: 12, marginTop: 14, lineHeight: 18 },
   cardMetaRow: {
     flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.075)',
     marginTop: 14, paddingTop: 11, gap: 12,
   },
-  cardCadence: { color: '#A4A2B3', fontSize: 8.5, lineHeight: 13, letterSpacing: 0.5, flex: 1 },
+  cardCadence: { color: '#A4A2B3', fontSize: 10, lineHeight: 14, letterSpacing: 0.2, flex: 1 },
   cardMudra: {
-    fontSize: 8.5, letterSpacing: 1.3,
+    fontSize: 10, letterSpacing: 1.01,
     fontWeight: '800', textTransform: 'uppercase', textAlign: 'right',
   },
 
@@ -1380,19 +1382,21 @@ const styles = StyleSheet.create({
   },
   malaTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   malaTitleGroup: { flex: 1, paddingRight: 12 },
-  malaEyebrow: { fontSize: 8.5, fontWeight: '800', letterSpacing: 2.2, marginBottom: 5 },
+  malaEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.72, marginBottom: 5 },
   malaTitle: {
-    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 24, lineHeight: 26,
   },
   malaCountSeal: {
     minWidth: 68, height: 52, borderRadius: 18, borderWidth: 1,
-    paddingHorizontal: 10, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center',
+    paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center',
   },
+  // Baselines line up inside the row, and the row is centered in the seal.
+  malaCountLine: { flexDirection: 'row', alignItems: 'baseline' },
   malaCountText: {
-    fontFamily: 'CormorantGaramond_500Medium', fontSize: 27, lineHeight: 31,
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 27, lineHeight: 31,
   },
-  malaTargetText: { color: '#A5A3B1', fontSize: 10, marginLeft: 3 },
+  malaTargetText: { color: '#A5A3B1', fontSize: 11, marginLeft: 3 },
   malaIntro: { color: '#A8A5B5', fontSize: 11.5, lineHeight: 17, marginTop: 11, maxWidth: 280 },
   malaBar: {
     height: 3, marginTop: 15,
@@ -1406,26 +1410,26 @@ const styles = StyleSheet.create({
     borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)',
     backgroundColor: 'rgba(255,255,255,0.035)', alignItems: 'center', justifyContent: 'center',
   },
-  malaResetText: { color: '#B4B1C0', fontSize: 10, fontWeight: '700', letterSpacing: 1.2 },
+  malaResetText: { color: '#B4B1C0', fontSize: 11, fontWeight: '700', letterSpacing: 1.02 },
   malaCountBtn: {
     flex: 1, minHeight: 46, borderRadius: 999,
     alignItems: 'center', justifyContent: 'center',
   },
-  malaCountBtnText: { color: '#0B0B1F', fontSize: 10.5, fontWeight: '900', letterSpacing: 2.2 },
+  malaCountBtnText: { color: '#0B0B1F', fontSize: 11.5, fontWeight: '900', letterSpacing: 1.87 },
   malaHapticRow: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 14, paddingTop: 12, gap: 8,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
   },
-  malaHapticLabel: { color: '#A4A2B2', fontSize: 8.5, letterSpacing: 1.9, fontWeight: '800' },
+  malaHapticLabel: { color: '#A4A2B2', fontSize: 10, letterSpacing: 1.48, fontWeight: '800' },
   malaHapticPills: { flexDirection: 'row', gap: 6 },
   malaHapticPill: {
     minHeight: 30, paddingHorizontal: 11, justifyContent: 'center',
     borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)',
     backgroundColor: 'rgba(255,255,255,0.03)',
   },
-  malaHapticText: { color: '#A5A2B2', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  malaHapticText: { color: '#A5A2B2', fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
 
   // Guided session. A slim setup rail feeding one dominant visual chamber.
   sessionWrap: { paddingHorizontal: 20 },
@@ -1433,11 +1437,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start', minHeight: 44, paddingVertical: 9, paddingHorizontal: 2,
     justifyContent: 'center',
   },
-  backText: { color: '#AAA7B6', fontSize: 9, fontWeight: '800', letterSpacing: 1.8 },
-  sessionEyebrow: { fontSize: 8.5, fontWeight: '800', letterSpacing: 2.4, marginTop: 7 },
+  backText: { color: '#AAA7B6', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
+  sessionEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.87, marginTop: 7 },
   sessionName: {
     color: '#FFFDFE',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 37, lineHeight: 40, letterSpacing: 0.1, marginTop: 5,
   },
   sessionBlurb: { fontSize: 11, marginTop: 3, letterSpacing: 1.6, fontWeight: '700' },
@@ -1449,14 +1453,14 @@ const styles = StyleSheet.create({
     borderRadius: 13, borderWidth: 1, backgroundColor: 'rgba(8,9,25,0.30)',
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10,
   },
-  activatingNoticeLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
-  activatingNoticeText: { color: '#A9A7B6', fontSize: 9.5, flexShrink: 1, textAlign: 'right' },
+  activatingNoticeLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 1.05 },
+  activatingNoticeText: { color: '#A9A7B6', fontSize: 11, flexShrink: 1, textAlign: 'right' },
   controlDeck: { width: '100%', padding: 14, marginTop: 10 },
   controlHeadingRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10,
   },
-  controlEyebrow: { color: '#A5A2B1', fontSize: 8, fontWeight: '800', letterSpacing: 1.9 },
-  controlValue: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  controlEyebrow: { color: '#A5A2B1', fontSize: 10, fontWeight: '800', letterSpacing: 1.33 },
+  controlValue: { fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
 
   visualToggle: {
     flexDirection: 'row',
@@ -1472,7 +1476,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'transparent',
     alignItems: 'center', justifyContent: 'center',
   },
-  toggleText: { color: '#A4A1B2', fontSize: 10, letterSpacing: 1.1, fontWeight: '700' },
+  toggleText: { color: '#A4A1B2', fontSize: 11, letterSpacing: 0.94, fontWeight: '700' },
 
   lengthRow: {
     flexDirection: 'row', flexWrap: 'wrap',
@@ -1483,7 +1487,7 @@ const styles = StyleSheet.create({
     borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.075)',
     backgroundColor: 'rgba(255,255,255,0.025)',
   },
-  lengthText: { color: '#A5A2B2', fontSize: 9.5, fontWeight: '700', letterSpacing: 0.4 },
+  lengthText: { color: '#A5A2B2', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
   audioCueControl: {
     minHeight: 68,
     marginTop: 10,
@@ -1498,9 +1502,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   audioCueCopy: { flex: 1, minWidth: 0 },
-  audioCueEyebrow: { color: '#A5A2B1', fontSize: 7.5, fontWeight: '900', letterSpacing: 1.65 },
+  audioCueEyebrow: { color: '#A5A2B1', fontSize: 10, fontWeight: '900', letterSpacing: 1.15 },
   audioCueTitle: { color: '#F5F2FA', fontSize: 13, fontWeight: '700', marginTop: 3 },
-  audioCueDetail: { color: '#A5A2B2', fontSize: 9.5, lineHeight: 14, marginTop: 2 },
+  audioCueDetail: { color: '#A5A2B2', fontSize: 11, lineHeight: 16, marginTop: 2 },
   audioCueState: {
     minWidth: 44,
     minHeight: 32,
@@ -1511,7 +1515,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  audioCueStateText: { color: '#A5A2B2', fontSize: 8.5, fontWeight: '900', letterSpacing: 1.3 },
+  audioCueStateText: { color: '#A5A2B2', fontSize: 10, fontWeight: '900', letterSpacing: 1.01 },
   audioCueStateTextOn: { color: '#0B0B1F' },
 
   breathChamber: { width: '100%', marginTop: 13, paddingTop: 18, paddingBottom: 16 },
@@ -1519,8 +1523,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
     paddingHorizontal: 18,
   },
-  chamberEyebrow: { fontSize: 8.5, fontWeight: '800', letterSpacing: 2.1 },
-  chamberInstruction: { color: '#A5A2B2', fontSize: 10.5, marginTop: 4 },
+  chamberEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.64 },
+  chamberInstruction: { color: '#A5A2B2', fontSize: 11.5, marginTop: 4 },
   chamberLiveDot: {
     width: 30, height: 30, borderRadius: 15, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
@@ -1592,12 +1596,12 @@ const styles = StyleSheet.create({
   },
   labelInner: { alignItems: 'center', justifyContent: 'center' },
   phaseText: {
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25, lineHeight: 28, fontWeight: '400',
     letterSpacing: 2.5, textTransform: 'uppercase',
   },
   phaseCount: { color: '#FFFDFE', fontSize: 42, fontWeight: '200', marginTop: 1 },
-  cycleText: { color: '#A5A2B2', fontSize: 9, letterSpacing: 1.8, marginTop: 3, textTransform: 'uppercase' },
+  cycleText: { color: '#A5A2B2', fontSize: 10, letterSpacing: 1.4, marginTop: 3, textTransform: 'uppercase' },
 
   phasePath: {
     flexDirection: 'row', paddingHorizontal: 16, gap: 5,
@@ -1605,8 +1609,8 @@ const styles = StyleSheet.create({
   },
   phasePathItem: { flex: 1 },
   phasePathRule: { height: 2, borderRadius: 1, marginBottom: 7 },
-  phasePathName: { color: '#A5A2B2', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' },
-  phasePathTime: { color: '#A4A2B2', fontSize: 8.5, marginTop: 2 },
+  phasePathName: { color: '#A5A2B2', fontSize: 10, fontWeight: '800', letterSpacing: 0.77, textTransform: 'uppercase' },
+  phasePathTime: { color: '#A4A2B2', fontSize: 10, marginTop: 2 },
 
   playBtn: {
     minHeight: 54,
@@ -1615,13 +1619,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
-  playBtnText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 2.5, color: '#0B0B1F' },
+  playBtnText: { fontSize: 11.5, fontWeight: '900', letterSpacing: 2.12, color: '#0B0B1F' },
 
   sessionDescription: {
     color: '#C0BDCB', fontSize: 12.5, lineHeight: 19,
   },
   guidanceBlock: { width: '100%', padding: 18 },
   guidanceRule: { height: 1, backgroundColor: 'rgba(255,255,255,0.075)', marginVertical: 16 },
-  mudraLabel: { fontSize: 8.5, letterSpacing: 2, fontWeight: '800', marginBottom: 6 },
+  mudraLabel: { fontSize: 10, letterSpacing: 1.56, fontWeight: '800', marginBottom: 6 },
   mudraText: { color: '#AAA7B7', fontSize: 12, lineHeight: 18 },
 });

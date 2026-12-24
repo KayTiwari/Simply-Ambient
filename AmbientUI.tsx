@@ -452,9 +452,9 @@ export function CornerRipples({
 }
 
 // Two soft ring sources, left ear and right ear, sending slow ripples that
-// cross mid-screen where a quiet glow swells at the beat tempo. While idle a
-// single faint resting ring per source hints at the still pond; playing
-// crossfades the hints out and the live ripples in.
+// cross mid-screen where a quiet glow swells at the beat tempo. They pass
+// behind everything being read, so they stay faint, and an idle page has none:
+// a ring at rest looked like a stray circle drawn through the text.
 const RINGS_PER_SOURCE = 3;
 
 function RippleField({
@@ -514,7 +514,6 @@ function RippleField({
     };
   }, [active, periodMs, rings]);
 
-  const restingOpacity = fade.interpolate({ inputRange: [0, 1], outputRange: [0.3, 0] });
   const meetOpacity = Animated.multiply(
     fade,
     motion.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
@@ -531,7 +530,7 @@ function RippleField({
           borderColor: accent,
           opacity: Animated.multiply(
             fade,
-            v.interpolate({ inputRange: [0, 0.12, 1], outputRange: [0, 0.4, 0] }),
+            v.interpolate({ inputRange: [0, 0.12, 1], outputRange: [0, 0.28, 0] }),
           ),
           transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.18, 1.6] }) }],
         },
@@ -561,12 +560,6 @@ function RippleField({
         </Animated.View>
       )}
       {rings.map((v, i) => ring(v, i < RINGS_PER_SOURCE ? 0 : 1, i))}
-      <Animated.View
-        style={[shared.rippleRing, shared.rippleLeft, shared.rippleRest, { borderColor: accent, opacity: restingOpacity }]}
-      />
-      <Animated.View
-        style={[shared.rippleRing, shared.rippleRight, shared.rippleRest, { borderColor: accent, opacity: restingOpacity }]}
-      />
     </View>
   );
 }
@@ -1008,7 +1001,6 @@ const shared = StyleSheet.create({
   },
   rippleLeft: { left: '-24%', top: '26%' },
   rippleRight: { right: '-24%', top: '34%' },
-  rippleRest: { transform: [{ scale: 0.5 }] },
   rippleMeet: {
     position: 'absolute',
     left: '16%', top: '24%',
@@ -1042,7 +1034,7 @@ const shared = StyleSheet.create({
   brandRowCentered: { justifyContent: 'center' },
   brand: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20,
     letterSpacing: 1.2,
   },
@@ -1054,7 +1046,7 @@ const shared = StyleSheet.create({
   },
   pageTitle: {
     color: '#FFFDFE',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 45,
     lineHeight: 46,
     letterSpacing: 0.2,
@@ -1074,10 +1066,10 @@ const shared = StyleSheet.create({
   section: { marginTop: 28, marginBottom: 13 },
   sectionEyebrowRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   sectionRule: { width: 20, height: 2, borderRadius: 1, marginRight: 9 },
-  sectionEyebrow: { fontSize: 9, fontWeight: '800', letterSpacing: 2.2 },
+  sectionEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.72 },
   sectionTitle: {
     color: '#FAF8FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 27,
     lineHeight: 30,
     letterSpacing: 0.2,
@@ -1098,7 +1090,7 @@ const shared = StyleSheet.create({
     overflow: 'hidden', flexShrink: 1, minWidth: 0, maxWidth: '100%',
   },
   statusDot: { width: 7, height: 7, borderRadius: 4, marginRight: 8 },
-  statusLabel: { flexShrink: 0, fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
+  statusLabel: { flexShrink: 0, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.85 },
   // The gap is a margin because web collapses a leading space in the text.
   statusDetail: { color: '#B0AEBD', fontSize: 11, flex: 1, minWidth: 0, flexShrink: 1, marginLeft: 5 },
 });
