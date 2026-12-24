@@ -21,7 +21,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import Slider from '@react-native-community/slider';
-import Svg, { Circle, Line, Path, Circle as SvgCircle, Line as SvgLine, Path as SvgPath } from 'react-native-svg';
+import Svg, { Circle, Defs, Line, RadialGradient, Stop as SvgStop, Path, Circle as SvgCircle, Line as SvgLine, Path as SvgPath } from 'react-native-svg';
 import {
   CaretLeft,
   CaretRight,
@@ -37,6 +37,24 @@ import {
   Coffee,
   ShieldCheck,
   ChatCircleText,
+  BookOpenText,
+  CalendarBlank,
+  Check,
+  CloudSlash,
+  Compass,
+  EnvelopeSimple,
+  Flower,
+  HandPalm,
+  Intersect,
+  MoonStars,
+  Signpost,
+  Plant,
+  Quotes,
+  SlidersHorizontal,
+  Smiley,
+  Stack,
+  Sun,
+  Wind,
   type IconProps,
 } from 'phosphor-react-native';
 import Constants from 'expo-constants';
@@ -53,7 +71,7 @@ import { SoundscapeScene, TileScene } from './SoundscapeScenes';
 import { FAN_SPEEDS, isFanSoundscape, type FanSpeed } from './lib/soundscapeSynth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CornerRipples, DECORATIVE_SVG_PROPS, Disclosure, HeaderGlass } from './AmbientUI';
-import { CLEAR_FILL } from './Panels';
+import { CLEAR_BORDER, CLEAR_FILL } from './Panels';
 
 import { recordActivity, getStreak, notify, scheduleGratitudeReminder, logPractice, unlogPractice, getPracticeLog } from './App';
 import {
@@ -672,12 +690,12 @@ export default function MoreView({
     pageReveal.setValue(0);
     Animated.parallel([
       Animated.timing(hubReveal, {
-        toValue: 0, duration: 170,
+        toValue: 0, duration: 320,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(pageReveal, {
-        toValue: 1, duration: 220,
+        toValue: 1, duration: 500,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -751,12 +769,12 @@ export default function MoreView({
     setPageTransitioning(true);
     Animated.parallel([
       Animated.timing(pageReveal, {
-        toValue: 0, duration: 170,
+        toValue: 0, duration: 320,
         easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(hubReveal, {
-        toValue: 1, duration: 210,
+        toValue: 1, duration: 500,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -1189,7 +1207,7 @@ function Hub({
         >
           <View style={styles.tileGrid}>
             <HubTile
-              glyph="≋"
+              Icon={Wind}
               accent="#D68097"
               label="Release"
               kicker="PRIVATE RITUAL"
@@ -1198,7 +1216,7 @@ function Hub({
               onPress={() => onOpen('rant')}
             />
             <HubTile
-              glyph="❀"
+              Icon={Flower}
               accent="#E0A470"
               label="Gratitude"
               sub={
@@ -1210,7 +1228,7 @@ function Hub({
               onPress={() => onOpen('gratitude')}
             />
             <HubTile
-              glyph="✷"
+              Icon={Compass}
               accent="#B39BE0"
               label="Intentions"
               sub="Name what you are calling in"
@@ -1218,7 +1236,7 @@ function Hub({
               onPress={() => onOpen('manifestation')}
             />
             <HubTile
-              glyph="⌁"
+              Icon={BookOpenText}
               accent="#8FB8DE"
               label="AI Insights"
               kicker="OPT-IN REFLECTION"
@@ -1236,7 +1254,7 @@ function Hub({
         >
           <View style={styles.tileGrid}>
             <HubTile
-              glyph="⌖"
+              Icon={HandPalm}
               accent="#9DC7AC"
               label="5-4-3-2-1 Grounding"
               kicker="2 MINUTES · FIVE SENSES"
@@ -1245,7 +1263,7 @@ function Hub({
               onPress={() => onOpen('grounding')}
             />
             <HubTile
-              glyph="☉"
+              Icon={Quotes}
               accent="#D9BE7A"
               label="Affirmation"
               sub={affirmationPreview ? `“${affirmationPreview}”` : 'One thought for today'}
@@ -1266,7 +1284,7 @@ function Hub({
               accent="#8FB8DE"
               label="Soundscapes"
               kicker="BUILT IN · OFFLINE"
-              sub="17 offline layers: rain, ocean, night air, distant thunder, travel hum, fire, and steady noise."
+              sub="24 offline layers, from rain and fire to singing bowls."
               variant="wide"
               onPress={() => onOpen('soundscapes')}
             />
@@ -1280,7 +1298,7 @@ function Hub({
         >
           <View style={styles.tileGrid}>
             <HubTile
-              glyph="◯"
+              Icon={MoonStars}
               accent="#B39BE0"
               label="Profile"
               sub={trimmedName ? `${firstWord(trimmedName)} · private profile` : 'Birth details and personality'}
@@ -1288,7 +1306,7 @@ function Hub({
               onPress={() => onOpen('profile')}
             />
             <HubTile
-              glyph="☉"
+              Icon={Sun}
               accent="#D9BE7A"
               label="Natal"
               sub="A fuller birth-chart room is being prepared."
@@ -1297,7 +1315,7 @@ function Hub({
               disabled
             />
             <HubTile
-              glyph="☌"
+              Icon={Intersect}
               accent="#D8A0B0"
               label="Compatibility"
               kicker="TWO PROFILES"
@@ -1356,11 +1374,9 @@ function Hub({
 }
 
 function HubTile({
-  glyph, Icon, scene, accent, label, sub, kicker, badge, badgeColor, variant = 'half', onPress, disabled = false,
+  Icon, scene, accent, label, sub, kicker, badge, badgeColor, variant = 'half', onPress, disabled = false,
 }: {
-  // Either a unicode glyph (kept for spiritual symbols: ensō, flower, sparkle)
-  // or a Phosphor icon component (used for utility items: Soundscapes, Bug, etc.)
-  glyph?: string;
+  // The same icon the room itself opens with.
   Icon?: React.ComponentType<IconProps>;
   // Full-bleed scene art; when set it replaces the oversized wallpaper icon.
   scene?: React.ReactNode;
@@ -1409,19 +1425,11 @@ function HubTile({
       >
         {Icon ? (
           <Icon
-            size={feature ? 118 : horizontal ? 94 : 86}
-            weight="thin"
+            size={feature ? 112 : horizontal ? 94 : 86}
+            weight="light"
             color={accent}
           />
-        ) : (
-          <Text style={[
-            styles.tileWallpaperGlyph,
-            feature && styles.tileWallpaperGlyphFeature,
-            { color: accent },
-          ]}>
-            {glyph}
-          </Text>
-        )}
+        ) : null}
       </View>
       )}
       {badge ? (
@@ -1463,104 +1471,103 @@ const SUBPAGE_PRESENTATION: Record<string, {
   displayTitle: string;
   mode: string;
   subtitle?: string;
-  glyph: string;
+  Icon: React.ComponentType<IconProps>;
 }> = {
   'Daily Affirmation': {
     displayTitle: 'A Thought to Carry',
     mode: 'RESTORE',
     subtitle: 'Choose one gentle sentence and let it frame the day.',
-    glyph: '◌',
+    Icon: Quotes,
   },
   Mood: {
     displayTitle: 'Meet Your Mood',
     mode: 'REFLECT',
     subtitle: 'Notice today without judging it. A few honest seconds is enough.',
-    glyph: '◡',
+    Icon: Smiley,
   },
   Gratitude: {
     displayTitle: 'Notice the Good',
     mode: 'REFLECT',
     subtitle: 'Give one bright, ordinary moment a place to stay.',
-    glyph: '❀',
+    Icon: Flower,
   },
   'Release the Noise': {
     displayTitle: 'Release the Noise',
     mode: 'RELEASE',
-    glyph: '≋',
+    Icon: Wind,
   },
   Manifestation: {
     displayTitle: 'Name the Direction',
     mode: 'PREPARE',
     subtitle: 'Turn a vague hope into an intention you can return to.',
-    glyph: '✷',
+    Icon: Compass,
   },
   '5-4-3-2-1 Grounding': {
     displayTitle: 'Return to the Room',
     mode: 'RESTORE',
-    glyph: '⌖',
+    Icon: HandPalm,
   },
   Support: {
     displayTitle: 'Help It Grow',
     mode: 'SUPPORT',
     subtitle: 'See what I’m building and help shape what comes next.',
-    glyph: '↟',
+    Icon: Plant,
   },
   Settings: {
     displayTitle: 'Make It Yours',
     mode: 'PERSONALIZE',
     subtitle: 'Tune the atmosphere, reminders, and privacy to fit your rhythm.',
-    glyph: '◐',
+    Icon: SlidersHorizontal,
   },
   'Safety & Disclaimer': {
     displayTitle: 'Use With Care',
     mode: 'UNDERSTAND',
-    glyph: '◇',
+    Icon: ShieldCheck,
   },
   Feedback: {
     displayTitle: 'Leave a Note',
     mode: 'SUPPORT',
     subtitle: 'Share an idea, a kind word, or something that needs fixing.',
-    glyph: '✎',
+    Icon: EnvelopeSimple,
   },
   Profile: {
     displayTitle: 'Your Constellation',
     mode: 'PERSONALIZE',
-    glyph: '☾',
+    Icon: MoonStars,
   },
   'Natal Chart': {
     displayTitle: 'Begin With Your Sun',
     mode: 'UNDERSTAND',
     subtitle: 'Start with what your birth date can honestly reveal today.',
-    glyph: '☉',
+    Icon: Sun,
   },
   Routines: {
     displayTitle: 'Choose a Path',
     mode: 'RESTORE',
     subtitle: 'Follow a calm sequence when deciding what comes next feels like work.',
-    glyph: '△',
+    Icon: Signpost,
   },
   Soundscapes: {
     displayTitle: 'Layer the Room',
     mode: 'WIND DOWN',
-    subtitle: 'Set the weather around your practice with quiet, offline ambience.',
-    glyph: '≈',
+    subtitle: 'Quiet weather for your practice. It plays offline and follows you in the mini player.',
+    Icon: Stack,
   },
   Compatibility: {
     displayTitle: 'Two Energies',
     mode: 'UNDERSTAND',
-    glyph: '☌',
+    Icon: Intersect,
   },
   'AI Insights': {
     displayTitle: 'Read the Pattern',
     mode: 'REFLECT',
     subtitle: 'Invite a gentle reading from only the journal sources you choose.',
-    glyph: '⌁',
+    Icon: BookOpenText,
   },
 };
 
-// Every More-room hero uses the same quiet medallion motion. Only the inner
-// ring breathes; the outer orbit and its editorial copy stay anchored.
-function BreathingGlyphMedallion({ accent, glyph }: { accent: string; glyph: string }) {
+// Each room is named by its own icon inside one slow, breathing ring.
+function BreathingEmblem({ accent, Icon }: { accent: string; Icon: React.ComponentType<IconProps> }) {
   const reduceMotion = React.useContext(ReducedMotionContext);
   // A perpetual loop keeps the display pipeline compositing at refresh rate
   // for as long as the room is open, audio or not, which warms the phone.
@@ -1613,12 +1620,13 @@ function BreathingGlyphMedallion({ accent, glyph }: { accent: string; glyph: str
           styles.subGlyphBreathingRing,
           {
             borderColor: accent + '66',
+            backgroundColor: accent + '14',
             opacity: breathingEnabled ? ringOpacity : 0.72,
             transform: [{ scale }],
           },
         ]}
       />
-      <Text style={[styles.subGlyph, { color: accent }]}>{glyph}</Text>
+      <Icon size={29} color={accent} weight="duotone" />
     </View>
   );
 }
@@ -1635,7 +1643,7 @@ function SubHeader({
   const presentation = SUBPAGE_PRESENTATION[title] ?? {
     displayTitle: title,
     mode: 'SIMPLY AMBIENT',
-    glyph: '·',
+    Icon: MoonStars,
   };
   const pinContext = React.useContext(PinnedMorePagesContext);
   const pageId = MORE_HEADER_TO_PAGE_ID[title];
@@ -1746,13 +1754,7 @@ function SubHeader({
             <Text style={styles.subHeaderSubtitle}>{presentation.subtitle}</Text>
           ) : null}
         </View>
-        <View style={[styles.subGlyphOrbit, { borderColor: accent + '3A' }]}>
-          <LinearGradient
-            colors={[accent + '36', accent + '0D']}
-            style={StyleSheet.absoluteFill}
-          />
-          <BreathingGlyphMedallion accent={accent} glyph={presentation.glyph} />
-        </View>
+        <BreathingEmblem accent={accent} Icon={presentation.Icon} />
       </View>
     </View>
   );
@@ -1800,6 +1802,26 @@ function StickySubpageScroll({
       <SubHeader title={title} accent={accent} onBack={onBack} />
       <View style={[styles.subBody, bodyStyle]}>{children}</View>
     </ScrollView>
+  );
+}
+
+// A round of light that fades to nothing, for behind centered words.
+function SoftGlow({ color, size, style }: { color: string; size: number; style?: React.ComponentProps<typeof View>['style'] }) {
+  // Unique, because a shared id on web would point at a hidden page's glow.
+  const id = 'softGlow' + React.useId().replace(/:/g, '');
+  return (
+    <View pointerEvents="none" style={style}>
+      <Svg width={size} height={size} viewBox="0 0 100 100" {...DECORATIVE_SVG_PROPS}>
+        <Defs>
+          <RadialGradient id={id}>
+            <SvgStop offset="0" stopColor={color} stopOpacity={0.2} />
+            <SvgStop offset="0.55" stopColor={color} stopOpacity={0.07} />
+            <SvgStop offset="1" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={50} cy={50} r={50} fill={`url(#${id})`} />
+      </Svg>
+    </View>
   );
 }
 
@@ -1867,9 +1889,7 @@ function AffirmationsPage({
           accent="#9DC7AC"
           style={styles.affirmTalisman}
         >
-          <View style={styles.affirmSunOuter} pointerEvents="none">
-            <View style={styles.affirmSunInner} />
-          </View>
+          <SoftGlow color="#9DC7AC" size={300} style={styles.affirmGlow} />
           <Text style={styles.affirmDate}>{todayLabel.toUpperCase()}</Text>
           <View style={styles.affirmRule} />
           {loading ? (
@@ -2109,7 +2129,7 @@ function MoodPage({
                     minimumFontScale={0.78}
                     style={[styles.moodLabel, { color: active ? MOOD_COLORS[v - 1] : '#ffffff88' }]}
                   >
-                    {v} · {MOOD_LABELS[v - 1]}
+                    {MOOD_LABELS[v - 1]}
                   </Text>
                 </TouchableOpacity>
               );
@@ -2189,7 +2209,7 @@ function MoodPage({
         <Text style={styles.sectionLabel}>HISTORY</Text>
         {historyDays.length === 0 ? (
           <EmptyStateCard
-            glyph="◦"
+            Icon={CalendarBlank}
             accent="#8FB8DE"
             line="No days logged yet."
             hint="Your first check-in starts the chart above."
@@ -2833,7 +2853,7 @@ function GratitudePage({
         <Text style={styles.sectionLabel}>JOURNAL</Text>
         {entries.length === 0 ? (
           <EmptyStateCard
-            glyph="❀"
+            Icon={Flower}
             accent="#E0A470"
             line="Nothing noted yet."
             hint="One good thing from today is enough to begin."
@@ -3001,7 +3021,7 @@ function RantPage({
         <Text style={styles.sectionLabel}>KEPT REFLECTIONS</Text>
         {entries.length === 0 ? (
           <EmptyStateCard
-            glyph="☁"
+            Icon={CloudSlash}
             accent="#D68097"
             line="Your mind is clear here for now."
             hint="When a thought feels worth keeping, it will rest here privately."
@@ -3088,7 +3108,7 @@ function ManifestationPage({
         <GlowCard accent="#B39BE0" style={{ marginTop: 10 }}>
           <View style={styles.manifestComposerTop}>
             <View style={styles.manifestSeed}>
-              <Text style={styles.manifestSeedGlyph}>✷</Text>
+              <Compass size={22} color="#B39BE0" weight="duotone" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.manifestComposerKicker}>PLANT AN INTENTION</Text>
@@ -3124,7 +3144,7 @@ function ManifestationPage({
         <Text style={styles.sectionLabel}>CALLING IN</Text>
         {pending.length === 0 ? (
           <EmptyStateCard
-            glyph="✷"
+            Icon={Compass}
             accent="#B39BE0"
             line="Nothing called in yet."
             hint="Name what you are drawing toward. Mark it when it arrives."
@@ -3257,7 +3277,7 @@ function GroundingPage({ onBack }: { onBack: () => void }) {
     setTransitioning(true);
     Animated.timing(stepReveal, {
       toValue: 0,
-      duration: 90,
+      duration: 260,
       easing: Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished: settledOut }) => {
@@ -3266,7 +3286,7 @@ function GroundingPage({ onBack }: { onBack: () => void }) {
       stepReveal.setValue(0);
       Animated.timing(stepReveal, {
         toValue: 1,
-        duration: 220,
+        duration: 480,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start(({ finished: settled }) => {
@@ -3323,15 +3343,10 @@ function GroundingPage({ onBack }: { onBack: () => void }) {
               accent={current.color}
               style={styles.groundStepCard}
             >
-              <View style={styles.groundCompass} pointerEvents="none">
-                <View style={[styles.groundRing, styles.groundRingOuter, { borderColor: current.color + '24' }]} />
-                <View style={[styles.groundRing, styles.groundRingMiddle, { borderColor: current.color + '32' }]} />
-                <View style={[styles.groundRing, styles.groundRingInner, { borderColor: current.color + '44' }]} />
-              </View>
               <Text style={styles.groundStepLabel}>STEP {step + 1} OF {GROUND_STEPS.length}</Text>
-              <Text style={[styles.groundBigNum, styles.groundStepNum, { color: current.color }]}>
-                {current.num}
-              </Text>
+              <View style={[styles.groundSeal, { borderColor: current.color + '55', backgroundColor: current.color + '12' }]}>
+                <Text style={[styles.groundStepNum, { color: current.color }]}>{current.num}</Text>
+              </View>
               <Text style={styles.groundStepText}>
                 {current.num === 1 ? 'thing' : 'things'} you can{' '}
                 <Text style={styles.groundEm}>{current.sense}</Text>
@@ -3340,11 +3355,10 @@ function GroundingPage({ onBack }: { onBack: () => void }) {
             </GlowCard>
           ) : (
             <GlowCard accent="#8F97DE" style={styles.groundStepCard}>
-              <View style={styles.groundCompass} pointerEvents="none">
-                <View style={[styles.groundRing, styles.groundRingOuter, { borderColor: '#8F97DE24' }]} />
-                <View style={[styles.groundRing, styles.groundRingMiddle, { borderColor: '#8F97DE32' }]} />
-              </View>
               <Text style={styles.groundStepLabel}>COMPLETE</Text>
+              <View style={[styles.groundSeal, { borderColor: '#8F97DE55', backgroundColor: '#8F97DE12' }]}>
+                <Check size={34} color="#8F97DE" weight="light" />
+              </View>
               <Text style={styles.groundGuide}>
                 You are here. Take one more slow breath before you go.
               </Text>
@@ -3486,11 +3500,11 @@ function SupportPage({ onBack }: { onBack: () => void }) {
         {ROADMAP.map(group => (
           <View key={group.phase} style={styles.roadmapGroup}>
             <View style={styles.roadmapGroupHeader}>
-              <Text style={styles.sectionLabel}>{group.phase}</Text>
+              <Text style={[styles.sectionLabel, styles.roadmapPhase]}>{group.phase}</Text>
               <Text style={styles.roadmapGroupCount}>{group.items.length}</Text>
             </View>
-            {group.items.map(item => (
-              <View key={item.title} style={styles.roadmapItem}>
+            {group.items.map((item, i) => (
+              <View key={item.title} style={[styles.roadmapItem, i === group.items.length - 1 && styles.roadmapItemLast]}>
                 {group.shipped ? (
                   <Text style={[styles.privacyCheck, { marginRight: 12, marginTop: 2 }]}>✓</Text>
                 ) : (
@@ -4521,9 +4535,13 @@ function ProfilePage({
               colors={['#B39BE044', '#B39BE010']}
               style={StyleSheet.absoluteFill}
             />
-            <Text style={styles.identityInitial}>
-              {profile.name?.trim()?.charAt(0).toUpperCase() || sunSign?.glyph || '·'}
-            </Text>
+            {profile.name?.trim() || sunSign ? (
+              <Text style={styles.identityInitial}>
+                {profile.name?.trim()?.charAt(0).toUpperCase() || sunSign?.glyph}
+              </Text>
+            ) : (
+              <MoonStars size={34} color="#B39BE0" weight="duotone" />
+            )}
           </View>
           <View style={styles.identityCopy}>
             <Text style={styles.identityKicker}>YOUR PRIVATE ATLAS</Text>
@@ -4999,11 +5017,11 @@ function RoutinesPage({
                 <View style={styles.routineBackdropSigil} pointerEvents="none">
                   <RoutineSigil routineId={r.id} color={r.color} size={150} />
                 </View>
-                <Text style={[styles.routineEyebrow, { color: r.color }]}>SESSION PATH</Text>
                 <View style={styles.routineTitleRow}>
-                  <Text style={[styles.routineName, { color: r.color }]}>{r.name}</Text>
+                  <Text style={[styles.routineEyebrow, { color: r.color }]}>SESSION PATH</Text>
                   <Text style={styles.routineTotal}>{totalMinutes} MIN TOTAL</Text>
                 </View>
+                <Text style={[styles.routineName, { color: r.color }]}>{r.name}</Text>
                 <Text style={styles.routineDesc}>{r.description}</Text>
                 <View style={styles.routinePath}>
                   <View style={[styles.routinePathLine, { backgroundColor: r.color + '3A' }]} />
@@ -5021,7 +5039,7 @@ function RoutinesPage({
                   <View style={styles.routineStatusWrap}>
                     <View style={[styles.routineStatusDot, { backgroundColor: isActive ? r.color : r.color + '66' }]} />
                     <Text style={[styles.routineStatusText, isActive && { color: r.color }]}>
-                      {isActive ? 'PATH ACTIVE' : 'READY WHEN YOU ARE'}
+                      {isActive ? 'PATH ACTIVE' : 'READY'}
                     </Text>
                   </View>
                   <View style={[styles.routineAction, { borderColor: r.color + '66', backgroundColor: r.color + '18' }]}>
@@ -5127,7 +5145,7 @@ function SoundscapesPage({
         </View>
         <View style={styles.soundscapeTileCopy}>
           <Text style={styles.soundscapeName}>{s.name}</Text>
-          <Text style={styles.soundscapeBlurb} numberOfLines={3}>{s.blurb}</Text>
+          <Text style={styles.soundscapeBlurb} numberOfLines={4}>{s.blurb}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -5141,12 +5159,6 @@ function SoundscapesPage({
         onBack={onBack}
         bodyStyle={subBodyPad}
       >
-        <Text style={styles.sectionLabel}>NATURAL AMBIENCE</Text>
-        <Text style={styles.sectionSub}>
-          A soft ambient layer under your binaural tones, built in and available offline.
-          It follows you through the app in the mini player.
-        </Text>
-
         <GlowCard accent={heroAccent} style={styles.soundscapeHero}>
           <SoundscapeScene soundscape={activeSoundscape} playing={isSoundscapePlaying} fanSpeed={fanSpeed} />
           <View style={styles.soundscapeTopRow}>
@@ -5360,12 +5372,14 @@ function PracticeCalendar({ log }: { log: PracticeLog }) {
         <Text style={styles.practiceLegendCount}>
           {monthCount === 0 ? 'No days yet this month' : `${monthCount} ${monthCount === 1 ? 'day' : 'days'} this month`}
         </Text>
-        {PRACTICE_KINDS.map(k => (
-          <View key={k} style={styles.practiceLegendItem}>
-            <View style={[styles.practiceDot, { backgroundColor: PRACTICE_COLORS[k] }]} />
-            <Text style={styles.practiceLegendText}>{PRACTICE_LABELS[k]}</Text>
-          </View>
-        ))}
+        <View style={styles.practiceLegendKinds}>
+          {PRACTICE_KINDS.map(k => (
+            <View key={k} style={styles.practiceLegendItem}>
+              <View style={[styles.practiceDot, { backgroundColor: PRACTICE_COLORS[k] }]} />
+              <Text style={styles.practiceLegendText}>{PRACTICE_LABELS[k]}</Text>
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -5820,9 +5834,9 @@ function InsightsPage({
       >
         {!hasKey ? (
           <>
-            <GlowCard accent="#8FB8DE" style={{ marginTop: 16, padding: 22, alignItems: 'center' }}>
+            <GlowCard accent="#8FB8DE" style={{ marginTop: 16, padding: 22 }}>
               <Text style={styles.supportHeadline}>A quiet reader for your journal</Text>
-              <Text style={[styles.supportText, { marginBottom: 0 }]}>
+              <Text style={[styles.supportText, { marginBottom: 0, textAlign: 'left' }]}>
                 Your mood, gratitude, and manifestations already hold patterns. With your own
                 Gemini key, this page writes you a short reflection in the style of a dream
                 journal. Everything stays on this device until you choose to share it.
@@ -5848,7 +5862,6 @@ function InsightsPage({
             <Text style={styles.aiIngredientsKicker}>INGREDIENTS FOR A READING</Text>
             <Text style={styles.aiIngredientsTitle}>You decide what enters the room</Text>
           </View>
-          <Text style={styles.aiIngredientsGlyph}>⌁</Text>
         </View>
         <Text style={[styles.sectionLabel, { marginTop: 18 }]}>GEMINI API KEY</Text>
         {hasKey ? (
@@ -6091,19 +6104,19 @@ const styles = StyleSheet.create({
   hubBrandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   ambience: {
     color: '#F8F5FF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, letterSpacing: 1.2,
     lineHeight: 26,
   },
   title: {
-    color: '#B9B7CA', fontSize: 8.5, fontWeight: '700',
-    letterSpacing: 2.3,
+    color: '#B9B7CA', fontSize: 10, fontWeight: '700',
+    letterSpacing: 1.79,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.13)',
     borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
   },
   hubHeadline: {
     color: '#FFFFFF',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 39, lineHeight: 38, letterSpacing: -0.4,
     marginTop: 20,
   },
@@ -6122,10 +6135,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#9DC7AC',
     shadowColor: '#9DC7AC', shadowOpacity: 0.8, shadowRadius: 6,
   },
-  hubHeroGreeting: { color: '#C3C1D0', fontSize: 9, fontWeight: '800', letterSpacing: 2 },
+  hubHeroGreeting: { color: '#C3C1D0', fontSize: 10, fontWeight: '800', letterSpacing: 1.56 },
   hubHeroMain: { flexDirection: 'row', alignItems: 'center', marginTop: 17 },
   hubHeroTitle: {
-    color: '#FBF9FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FBF9FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 29, lineHeight: 32, letterSpacing: 0.2,
   },
   hubHeroCopy: { color: '#ADACBE', fontSize: 11.5, lineHeight: 17, marginTop: 5, paddingRight: 10 },
@@ -6148,7 +6161,7 @@ const styles = StyleSheet.create({
     marginTop: 16, paddingTop: 14,
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)',
   },
-  hubPrivacyText: { color: '#A0A1B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.4 },
+  hubPrivacyText: { color: '#A0A1B6', fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
   hubPrivacyDot: { width: 2, height: 2, borderRadius: 1, backgroundColor: '#77798F', marginHorizontal: 9 },
   tileGrid: {
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
@@ -6187,20 +6200,16 @@ const styles = StyleSheet.create({
     width: 148, height: 148, right: 30, top: -5,
     transform: [{ rotate: '-7deg' }],
   },
-  tileWallpaperGlyph: {
-    fontSize: 84, lineHeight: 94, fontFamily: 'CormorantGaramond_500Medium',
-  },
-  tileWallpaperGlyphFeature: { fontSize: 112, lineHeight: 122 },
   tileCopy: { position: 'relative', zIndex: 1 },
   tileCopyHalf: { marginTop: 'auto', paddingTop: 54, paddingRight: 2 },
   tileCopyHorizontal: { marginTop: 0, paddingRight: 82 },
-  tileKicker: { fontSize: 8, fontWeight: '800', letterSpacing: 1.5, marginBottom: 5 },
+  tileKicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.05, marginBottom: 5 },
   tileLabel: { color: '#FAF8FF', fontSize: 14, fontWeight: '600', letterSpacing: 0.1 },
   tileLabelFeature: {
-    fontFamily: 'CormorantGaramond_500Medium', fontSize: 24, lineHeight: 27, fontWeight: '500',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 24, lineHeight: 27, fontWeight: '500',
   },
   tileSub: {
-    color: '#A2A2B5', fontSize: 10.5, lineHeight: 15,
+    color: '#A2A2B5', fontSize: 11.5, lineHeight: 16,
     marginTop: 4,
   },
   tileSubLeft: { fontSize: 11.5, lineHeight: 17, maxWidth: 250 },
@@ -6209,7 +6218,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3,
     backgroundColor: 'rgba(11,11,31,0.78)',
   },
-  tileBadge: { fontSize: 8, fontWeight: '800', letterSpacing: 0.8 },
+  tileBadge: { fontSize: 10, fontWeight: '800', letterSpacing: 0.56 },
   tileArrow: {
     width: 31, height: 31, borderRadius: 16, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center', marginLeft: 5,
@@ -6217,16 +6226,16 @@ const styles = StyleSheet.create({
   },
   pulseRow: {
     flexDirection: 'row', gap: 8,
-    marginTop: 14, paddingTop: 13,
-    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)',
+    marginTop: 2, marginBottom: 12,
   },
   pulseChip: {
     flex: 1, alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.035)',
-    borderRadius: 12, paddingVertical: 7,
+    borderRadius: 14, paddingVertical: 10,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)',
   },
-  pulseNum: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  pulseCap: { color: '#A1A2B6', fontSize: 7, letterSpacing: 1.1, fontWeight: '700', marginTop: 2 },
+  pulseNum: { fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  pulseCap: { color: '#A1A2B6', fontSize: 10, letterSpacing: 0.77, fontWeight: '700', marginTop: 2 },
 
 
   // Sub-page
@@ -6242,10 +6251,10 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   subCompactCopy: { flex: 1, paddingHorizontal: 10 },
-  subCompactMode: { fontSize: 7, fontWeight: '800', letterSpacing: 1.4 },
+  subCompactMode: { fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
   subCompactTitle: {
-    color: '#F8F6FC', fontFamily: 'CormorantGaramond_500Medium',
-    fontSize: 19, lineHeight: 20, marginTop: -1,
+    color: '#F8F6FC', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
+    fontSize: 19, lineHeight: 24, marginTop: -1,
   },
   subHeader: {
     position: 'relative', overflow: 'hidden', zIndex: 30, elevation: 18,
@@ -6255,7 +6264,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)',
   },
   subNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  subBrand: { color: '#A9AABD', fontSize: 8.5, fontWeight: '800', letterSpacing: 2.2 },
+  subBrand: { color: '#A9AABD', fontSize: 10, fontWeight: '800', letterSpacing: 1.72 },
   subNavDot: { width: 6, height: 6, borderRadius: 3, opacity: 0.9 },
   subPinBtn: {
     width: 44, height: 44, borderRadius: 22, borderWidth: 1,
@@ -6264,34 +6273,29 @@ const styles = StyleSheet.create({
   },
   subHeroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 17, minHeight: 108 },
   subHeroCopy: { flex: 1, paddingRight: 12 },
-  subModeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 7 },
+  subModeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   subModeLine: { width: 18, height: 2, borderRadius: 1, marginRight: 8 },
-  subMode: { fontSize: 9, fontWeight: '800', letterSpacing: 2.1 },
+  subMode: { fontSize: 10, fontWeight: '800', letterSpacing: 1.64 },
   // Bright enough to hold on the lit Alpha and Beta fields, where the
   // earlier gray nearly disappeared.
-  subHeaderSubtitle: { color: '#D0CFDD', fontSize: 11.5, lineHeight: 17, marginTop: 5, maxWidth: 255 },
-  subGlyphOrbit: {
-    width: 78, height: 78, borderRadius: 39,
-    borderWidth: 1, overflow: 'hidden',
-    alignItems: 'center', justifyContent: 'center',
-    transform: [{ rotate: '-8deg' }],
-  },
+  subHeaderSubtitle: { color: '#D0CFDD', fontSize: 12, lineHeight: 17, marginTop: 3, maxWidth: 255 },
   subGlyphInner: {
-    width: 52, height: 52, borderRadius: 26,
+    width: 62, height: 62, borderRadius: 31, marginRight: 3,
     alignItems: 'center', justifyContent: 'center',
   },
   subGlyphBreathingRing: {
-    position: 'absolute', width: 52, height: 52, borderRadius: 26, borderWidth: 1,
+    position: 'absolute', width: 62, height: 62, borderRadius: 31, borderWidth: 1,
   },
-  subGlyph: { fontSize: 26, transform: [{ rotate: '8deg' }] },
   subBackBtn: {
     width: 38, height: 38, borderRadius: 14, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
   },
   subTitle: {
     color: '#FCFAFF',
-    fontFamily: 'CormorantGaramond_500Medium',
-    fontSize: 34, lineHeight: 35,
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
+    // Cormorant needs about 1.2 of its size or a two-line title loses the
+    // tails of its last line.
+    fontSize: 34, lineHeight: 41,
     letterSpacing: 0.1,
   },
   subShell: { flex: 1 },
@@ -6304,14 +6308,14 @@ const styles = StyleSheet.create({
   pageClosingLine: { width: 28, height: 1 },
   pageClosingGlyph: { fontSize: 15, marginHorizontal: 10 },
   pageClosingLabel: {
-    width: '100%', color: '#A1A2B5', fontSize: 7.5, fontWeight: '800',
-    letterSpacing: 1.5, textAlign: 'center', marginTop: 7,
+    width: '100%', color: '#A1A2B5', fontSize: 10, fontWeight: '800',
+    letterSpacing: 1.05, textAlign: 'center', marginTop: 7,
   },
 
   // Section rhythm: every section starts with this label; the baked-in
   // margins keep spacing consistent without inline overrides.
   sectionLabel: {
-    color: '#A0A1B6', fontSize: 9, letterSpacing: 2.3, fontWeight: '800',
+    color: '#A0A1B6', fontSize: 10, letterSpacing: 1.79, fontWeight: '800',
     marginTop: 28, marginBottom: 9,
   },
   sectionSub: {
@@ -6335,23 +6339,23 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: '#9DC7AC55', backgroundColor: '#9DC7AC12',
   },
-  safetyHeroKicker: { color: '#9DC7AC', fontSize: 8, fontWeight: '800', letterSpacing: 1.4 },
+  safetyHeroKicker: { color: '#9DC7AC', fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
   safetyHeroTitle: {
-    color: '#F7F5FC', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F7F5FC', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, lineHeight: 23, marginTop: 5,
   },
-  safetyHeroCopy: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginTop: 5 },
+  safetyHeroCopy: { color: '#A1A2B5', fontSize: 11.5, lineHeight: 16, marginTop: 5 },
   safetyPanelStack: { marginTop: 16, gap: 11 },
   safetyPanel: { padding: 17 },
   safetyPanelHeading: { flexDirection: 'row', alignItems: 'center', marginBottom: 11 },
-  safetyPanelNumber: { fontSize: 9, fontWeight: '800', letterSpacing: 1.5, marginRight: 10 },
+  safetyPanelNumber: { fontSize: 10, fontWeight: '800', letterSpacing: 1.17, marginRight: 10 },
   safetyPanelTitle: {
-    color: '#F7F5FC', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F7F5FC', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, lineHeight: 23,
   },
-  safetyMiniHeading: { color: '#E0A470', fontSize: 8, fontWeight: '800', letterSpacing: 1.4, marginTop: 14, marginBottom: 5 },
+  safetyMiniHeading: { color: '#E0A470', fontSize: 10, fontWeight: '800', letterSpacing: 0.98, marginTop: 14, marginBottom: 5 },
   safetyClosing: {
-    color: '#A3A4B5', fontFamily: 'CormorantGaramond_500Medium_Italic',
+    color: '#A3A4B5', fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 17, textAlign: 'center', lineHeight: 23, marginVertical: 10,
   },
   wipeBtn: {
@@ -6374,20 +6378,11 @@ const styles = StyleSheet.create({
     minHeight: 310, paddingHorizontal: 24, paddingVertical: 22,
     alignItems: 'center', justifyContent: 'center', marginTop: 8,
   },
-  affirmSunOuter: {
-    position: 'absolute', top: 36,
-    width: 190, height: 190, borderRadius: 95,
-    borderWidth: 1, borderColor: 'rgba(157,199,172,0.16)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  affirmSunInner: {
-    width: 126, height: 126, borderRadius: 63,
-    borderWidth: 1, borderColor: 'rgba(157,199,172,0.25)',
-    backgroundColor: 'rgba(157,199,172,0.045)',
-  },
-  affirmDate: { color: '#9DC7AC', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8 },
+  // Centered on the sentence. It has no edge, so nothing crosses the words.
+  affirmGlow: { position: 'absolute', top: 0, alignSelf: 'center' },
+  affirmDate: { color: '#9DC7AC', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
   affirmRule: { width: 28, height: 1, backgroundColor: '#9DC7AC66', marginVertical: 17 },
-  affirmCarry: { color: '#A0A2B5', fontSize: 10.5, marginTop: 13, fontStyle: 'italic' },
+  affirmCarry: { color: '#A0A2B5', fontSize: 11.5, marginTop: 13, fontStyle: 'italic' },
   bigAffirmCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderRadius: 18, padding: 22,
@@ -6397,7 +6392,7 @@ const styles = StyleSheet.create({
   },
   bigAffirmText: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium_Italic',
+    fontFamily: 'CormorantGaramond_500Medium_Italic', fontVariant: ['lining-nums'],
     fontSize: 25, lineHeight: 34,
     textAlign: 'center',
   },
@@ -6425,9 +6420,9 @@ const styles = StyleSheet.create({
   customReminderHeading: {
     flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
   },
-  customReminderKicker: { color: '#E0A470', fontSize: 8, fontWeight: '800', letterSpacing: 1.7 },
+  customReminderKicker: { color: '#E0A470', fontSize: 10, fontWeight: '800', letterSpacing: 1.19 },
   customReminderTitle: {
-    color: '#F8F5FC', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F8F5FC', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, lineHeight: 23, marginTop: 2,
   },
   customReminderClose: {
@@ -6439,7 +6434,7 @@ const styles = StyleSheet.create({
   },
   customReminderFieldWrap: { width: 64 },
   customReminderFieldLabel: {
-    color: '#A2A2B4', fontSize: 7, fontWeight: '800', letterSpacing: 1.3,
+    color: '#A2A2B4', fontSize: 10, fontWeight: '800', letterSpacing: 0.91,
     textAlign: 'center', marginBottom: 4,
   },
   customReminderField: {
@@ -6459,13 +6454,13 @@ const styles = StyleSheet.create({
   },
   customReminderMeridiemBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   customReminderMeridiemBtnActive: { backgroundColor: 'rgba(224,164,112,0.20)' },
-  customReminderMeridiemText: { color: '#A2A2B4', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  customReminderMeridiemText: { color: '#A2A2B4', fontSize: 11, fontWeight: '800', letterSpacing: 0.85 },
   customReminderMeridiemTextActive: { color: '#E0A470' },
   customReminderSave: {
     minHeight: 48, marginTop: 14, borderRadius: 999,
     backgroundColor: '#E0A470', alignItems: 'center', justifyContent: 'center',
   },
-  customReminderSaveText: { color: '#111225', fontSize: 10, fontWeight: '900', letterSpacing: 1.8 },
+  customReminderSaveText: { color: '#111225', fontSize: 11, fontWeight: '900', letterSpacing: 1.53 },
 
   // Mood
   moodHeroHeading: {
@@ -6478,13 +6473,13 @@ const styles = StyleSheet.create({
     width: 52, height: 52, borderRadius: 26, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
   },
-  moodHeroKicker: { color: '#8FB8DE', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8 },
+  moodHeroKicker: { color: '#8FB8DE', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
   moodHeroPrompt: {
-    color: '#F8F6FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F8F6FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 22, lineHeight: 25, marginTop: 4,
   },
   moodHeroStatus: {
-    color: '#A1A2B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.2,
+    color: '#A1A2B6', fontSize: 10, fontWeight: '800', letterSpacing: 0.84,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
     borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5, marginTop: 5,
   },
@@ -6499,12 +6494,12 @@ const styles = StyleSheet.create({
     borderRadius: 28, borderWidth: 1,
   },
   moodValue: { fontSize: 19, fontWeight: '700' },
-  moodLabel: { fontSize: 7.5, letterSpacing: 0.2, fontWeight: '700', marginTop: 3 },
+  moodLabel: { fontSize: 10, letterSpacing: 0.2, fontWeight: '700', marginTop: 3 },
 
   graphCard: {
-    backgroundColor: 'rgba(0,0,0,0.30)',
-    borderRadius: 14, padding: 4,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: CLEAR_FILL,
+    borderRadius: 22, padding: 4,
+    borderWidth: 1, borderColor: CLEAR_BORDER,
     marginVertical: 4,
   },
   settingRow: {
@@ -6536,7 +6531,7 @@ const styles = StyleSheet.create({
   customColorHeading: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
   },
-  customColorKicker: { color: '#D9BE7A', fontSize: 8, fontWeight: '800', letterSpacing: 1.6 },
+  customColorKicker: { color: '#D9BE7A', fontSize: 10, fontWeight: '800', letterSpacing: 1.12 },
   customColorName: { color: '#F5F2FA', fontSize: 14, fontWeight: '600', marginTop: 3 },
   customColorSample: { width: 34, height: 34, borderRadius: 12, borderWidth: 1.5 },
   customHueControl: { height: 46, marginTop: 9, justifyContent: 'center' },
@@ -6545,22 +6540,22 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
   },
   customHueSlider: { width: '100%', height: 46 },
-  customColorHint: { color: '#A1A2B4', fontSize: 10, lineHeight: 14, marginTop: -2 },
+  customColorHint: { color: '#A1A2B4', fontSize: 11, lineHeight: 16, marginTop: -2 },
   settingsPreview: { minHeight: 190, marginTop: 8, padding: 18, justifyContent: 'flex-end' },
   settingsPreviewCopy: { maxWidth: 220 },
-  settingsPreviewKicker: { color: '#E9D9A6', fontSize: 8, fontWeight: '800', letterSpacing: 1.8 },
+  settingsPreviewKicker: { color: '#E9D9A6', fontSize: 10, fontWeight: '800', letterSpacing: 1.26 },
   settingsPreviewTitle: {
-    color: '#FFF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FFF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 28, lineHeight: 30, marginTop: 4,
   },
-  settingsPreviewHint: { color: '#D4D2DE', fontSize: 10.5, marginTop: 4 },
+  settingsPreviewHint: { color: '#D4D2DE', fontSize: 11.5, marginTop: 4 },
   settingsPreviewStatus: {
     position: 'absolute', right: 15, bottom: 15,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)',
     borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
     backgroundColor: 'rgba(8,9,25,0.28)',
   },
-  settingsPreviewStatusText: { color: '#FFF', fontSize: 8, fontWeight: '800', letterSpacing: 1.4 },
+  settingsPreviewStatusText: { color: '#FFF', fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
 
   calCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
@@ -6581,7 +6576,7 @@ const styles = StyleSheet.create({
   calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   calWeekday: {
     width: '14.28%', textAlign: 'center',
-    color: '#ffffff8C', fontSize: 9, fontWeight: '700', letterSpacing: 1,
+    color: '#ffffff8C', fontSize: 10, fontWeight: '700', letterSpacing: 0.78,
     marginBottom: 4,
   },
   calCell: {
@@ -6596,18 +6591,19 @@ const styles = StyleSheet.create({
   practiceDots: { flexDirection: 'row', gap: 2, marginTop: 3, minHeight: 4 },
   practiceDot: { width: 4, height: 4, borderRadius: 2 },
   practiceLegend: {
-    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10,
-    marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 8, gap: 9,
+    marginTop: 10, paddingTop: 11, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)',
   },
-  practiceLegendCount: { color: '#ffffffaa', fontSize: 11, marginRight: 'auto' },
+  practiceLegendCount: { color: '#ffffffb8', fontSize: 12 },
+  practiceLegendKinds: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 10, rowGap: 6 },
   practiceLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  practiceLegendText: { color: '#ffffff8C', fontSize: 10, letterSpacing: 0.4 },
+  practiceLegendText: { color: '#ffffff8C', fontSize: 11, letterSpacing: 0.4 },
 
   graphLabelRow: {
     position: 'absolute', bottom: 6, left: 18, right: 18,
     flexDirection: 'row', justifyContent: 'space-between',
   },
-  graphLabelText: { color: '#ffffff8C', fontSize: 9, letterSpacing: 1 },
+  graphLabelText: { color: '#ffffff8C', fontSize: 10, letterSpacing: 0.78 },
 
   backfillCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
@@ -6637,9 +6633,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 18, position: 'relative', zIndex: 3,
   },
-  journalSheetKicker: { color: '#E0A470', fontSize: 8, fontWeight: '800', letterSpacing: 1.7 },
+  journalSheetKicker: { color: '#E0A470', fontSize: 10, fontWeight: '800', letterSpacing: 1.19 },
   journalSheetDate: {
-    color: '#F2E9DB', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F2E9DB', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 20, marginTop: 2,
   },
   journalFlower: { color: '#E0A470', fontSize: 28, opacity: 0.7 },
@@ -6647,20 +6643,19 @@ const styles = StyleSheet.create({
     height: 1, marginHorizontal: 18, marginTop: 12,
     backgroundColor: '#E0A47038', position: 'relative', zIndex: 3,
   },
-  // The card itself has a directional accent gradient. The writing plane is
-  // deliberately uniform and stacked above every decorative layer so typed
-  // text never inherits a left-to-right contrast shift.
+  // A second pane of the card's own glass: one even tone, a step deeper, so
+  // the place to write is clear and typed text keeps a steady contrast.
   journalEditor: {
     position: 'relative', zIndex: 4, elevation: 1,
     marginHorizontal: 12, marginTop: 12, marginBottom: 14,
     borderRadius: 18, borderWidth: 1,
     borderColor: 'rgba(224,164,112,0.20)',
-    backgroundColor: '#111225', overflow: 'hidden',
+    backgroundColor: 'rgba(14,15,34,0.4)', overflow: 'hidden',
   },
   journalInput: {
     width: '100%', minHeight: 150,
-    color: '#FFFDF8', backgroundColor: '#111225', opacity: 1,
-    fontFamily: 'CormorantGaramond_500Medium', fontSize: 18, lineHeight: 27,
+    color: '#FFFDF8', backgroundColor: 'transparent', opacity: 1,
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 18, lineHeight: 27,
     position: 'relative', zIndex: 5,
   },
   gratitudeSlip: {
@@ -6669,7 +6664,7 @@ const styles = StyleSheet.create({
     paddingVertical: 15, paddingHorizontal: 14,
   },
   gratitudeQuote: {
-    color: '#E0A47088', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#E0A47088', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25, lineHeight: 24, marginRight: 7,
   },
   gratInput: {
@@ -6698,7 +6693,7 @@ const styles = StyleSheet.create({
   gratItemText: { color: '#ffffffdd', fontSize: 14, lineHeight: 20, flex: 1 },
   gratDelBtn: { paddingHorizontal: 6, paddingVertical: 2 },
 
-  rantDate: { color: '#ffffff8C', fontSize: 10, letterSpacing: 1.5, fontWeight: '700', marginBottom: 4 },
+  rantDate: { color: '#ffffff8C', fontSize: 11, letterSpacing: 1.27, fontWeight: '700', marginBottom: 4 },
   rantLetGoBtn: { alignSelf: 'center', marginTop: 12, paddingVertical: 6, paddingHorizontal: 12 },
   rantInput: {
     color: '#fff', fontSize: 14.5, lineHeight: 22,
@@ -6714,11 +6709,11 @@ const styles = StyleSheet.create({
   },
   releaseCloudMark: { flexDirection: 'row', alignItems: 'center', marginRight: 9 },
   releaseCloudDot: { height: 5, borderRadius: 3, backgroundColor: '#D68097' },
-  releaseSheetMeta: { color: '#D68097', fontSize: 8, fontWeight: '800', letterSpacing: 1.4 },
-  releaseCount: { marginLeft: 'auto', color: '#A0A1B7', fontSize: 7.5, fontWeight: '700', letterSpacing: 1 },
+  releaseSheetMeta: { color: '#D68097', fontSize: 10, fontWeight: '800', letterSpacing: 0.98 },
+  releaseCount: { marginLeft: 'auto', color: '#A0A1B7', fontSize: 10, fontWeight: '700', letterSpacing: 0.7 },
   releaseRule: { height: 1, marginHorizontal: 16, marginTop: 13, backgroundColor: '#D6809733' },
   releaseInput: {
-    minHeight: 200, fontFamily: 'CormorantGaramond_500Medium',
+    minHeight: 200, fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 19, lineHeight: 28, paddingTop: 18,
     // GlowCard's atmospheric layers are absolutely positioned. Lift the live
     // editor above them so typed text, selection, and the caret never inherit
@@ -6726,14 +6721,14 @@ const styles = StyleSheet.create({
     position: 'relative', zIndex: 4,
     color: '#F4EDF2', backgroundColor: 'transparent', opacity: 1,
   },
-  releasePromptLabel: { color: '#A1A2B5', fontSize: 8, fontWeight: '800', letterSpacing: 1.5, marginTop: 15 },
+  releasePromptLabel: { color: '#A1A2B5', fontSize: 10, fontWeight: '800', letterSpacing: 1.05, marginTop: 15 },
   releasePrivacyBar: {
     flexDirection: 'row', alignItems: 'center',
     borderWidth: 1, borderColor: 'rgba(214,128,151,0.18)',
     backgroundColor: 'rgba(214,128,151,0.055)', borderRadius: 14,
     paddingHorizontal: 12, paddingVertical: 10, marginTop: 12,
   },
-  releasePrivacyText: { flex: 1, color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginLeft: 8 },
+  releasePrivacyText: { flex: 1, color: '#A1A2B5', fontSize: 11.5, lineHeight: 16, marginLeft: 8 },
   releaseNote: {
     position: 'relative', overflow: 'hidden',
     borderColor: 'rgba(214,128,151,0.22)',
@@ -6760,9 +6755,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: '#B39BE066', backgroundColor: '#B39BE014',
   },
-  manifestSeedGlyph: { color: '#B39BE0', fontSize: 22 },
-  manifestComposerKicker: { color: '#B39BE0', fontSize: 8, fontWeight: '800', letterSpacing: 1.6 },
-  manifestComposerHint: { color: '#A1A2B6', fontSize: 10.5, lineHeight: 15, marginTop: 3 },
+  manifestComposerKicker: { color: '#B39BE0', fontSize: 10, fontWeight: '800', letterSpacing: 1.12 },
+  manifestComposerHint: { color: '#A1A2B6', fontSize: 11.5, lineHeight: 16, marginTop: 3 },
   manifestOrbitItem: {
     position: 'relative', overflow: 'hidden',
     borderColor: 'rgba(179,155,224,0.24)', paddingLeft: 16,
@@ -6781,26 +6775,22 @@ const styles = StyleSheet.create({
   manifestCheckMark: { color: '#fff', fontSize: 13, fontWeight: '800', lineHeight: 14 },
 
   // Grounding (one step at a time inside a GlowCard)
-  groundBigNum: { fontSize: 36, fontWeight: '300', width: 60, textAlign: 'center' },
   groundEm: { color: '#fff', fontWeight: '700' },
   groundOutro: {
     color: '#ffffff88', fontSize: 12, lineHeight: 18,
     textAlign: 'center', marginTop: 14,
   },
   groundStepCard: { alignItems: 'center', paddingVertical: 26, paddingHorizontal: 20 },
-  groundCompass: {
-    position: 'absolute', top: 16, alignSelf: 'center',
-    width: 230, height: 230, alignItems: 'center', justifyContent: 'center', opacity: 0.9,
+  // The ring holds the number, clear of the words above and below it.
+  groundSeal: {
+    width: 92, height: 92, borderRadius: 46, borderWidth: 1,
+    alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 12,
   },
-  groundRing: { position: 'absolute', borderRadius: 999, borderWidth: 1 },
-  groundRingOuter: { width: 220, height: 220 },
-  groundRingMiddle: { width: 164, height: 164 },
-  groundRingInner: { width: 108, height: 108 },
   groundStepLabel: {
-    color: '#ffffff8C', fontSize: 10, letterSpacing: 2, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 11, letterSpacing: 1.7, fontWeight: '700',
     marginBottom: 8,
   },
-  groundStepNum: { fontSize: 52, width: undefined },
+  groundStepNum: { fontSize: 48, lineHeight: 56, fontWeight: '300', textAlign: 'center' },
   groundStepText: { color: '#ffffffcc', fontSize: 16, marginTop: 2 },
   groundGuide: {
     color: '#ffffffB0', fontSize: 13.5, lineHeight: 20,
@@ -6815,16 +6805,15 @@ const styles = StyleSheet.create({
   },
 
   // Support (the hero surface itself is a GlowCard now)
-  supportEmoji: { fontSize: 44, marginBottom: 8 },
   supportSeal: {
     width: 58, height: 58, borderRadius: 29, marginBottom: 13,
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: '#D9BE7A66', backgroundColor: '#D9BE7A12',
   },
-  supportKicker: { color: '#D9BE7A', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8, marginBottom: 7 },
+  supportKicker: { color: '#D9BE7A', fontSize: 10, fontWeight: '800', letterSpacing: 1.4, marginBottom: 7 },
   supportHeadline: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 26, letterSpacing: 0.5,
     marginBottom: 10,
   },
@@ -6846,6 +6835,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.06)',
   },
+  roadmapItemLast: { borderBottomWidth: 0 },
   roadmapDot: {
     width: 6, height: 6, borderRadius: 3,
     backgroundColor: '#d9b35c',
@@ -6858,9 +6848,10 @@ const styles = StyleSheet.create({
     borderRadius: 20, borderWidth: 1, borderColor: 'rgba(217,179,92,0.15)',
     backgroundColor: 'rgba(255,255,255,0.025)',
   },
-  roadmapGroupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  roadmapGroupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 6 },
+  roadmapPhase: { marginTop: 0, marginBottom: 0 },
   roadmapGroupCount: {
-    color: '#D9BE7A', fontSize: 9, fontWeight: '800',
+    color: '#D9BE7A', fontSize: 10, fontWeight: '800',
     borderWidth: 1, borderColor: '#D9BE7A44', borderRadius: 999,
     minWidth: 24, textAlign: 'center', paddingVertical: 3,
   },
@@ -6874,20 +6865,21 @@ const styles = StyleSheet.create({
     // Sits in the open middle of the card, between the step names and their
     // durations. At the top corner the emblem ran straight through the
     // "MIN TOTAL" pill.
-    position: 'absolute', right: 58, top: 44,
+    position: 'absolute', right: 58, top: 66,
     opacity: 0.2, transform: [{ rotate: '6deg' }],
   },
-  routineEyebrow: { fontSize: 8, fontWeight: '800', letterSpacing: 1.7, marginBottom: 7 },
+  routineEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.19 },
   routineTitleRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, marginBottom: 7,
   },
   routineName: {
-    fontFamily: 'CormorantGaramond_500Medium', fontSize: 24, lineHeight: 27,
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 24, lineHeight: 27,
     fontWeight: '500', letterSpacing: 0.1,
   },
   // Small caps microlabel, same pill idiom as soundscapeSoon.
   routineTotal: {
-    color: '#ffffff8C', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 10, letterSpacing: 1.17, fontWeight: '700',
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)', borderRadius: 999,
   },
@@ -6914,7 +6906,7 @@ const styles = StyleSheet.create({
   routineStatusWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
   routineStatusDot: { width: 6, height: 6, borderRadius: 3 },
   routineStatusText: {
-    flexShrink: 1, color: '#ffffff8C', fontSize: 8, fontWeight: '800', letterSpacing: 1.35,
+    flexShrink: 1, color: '#ffffff8C', fontSize: 10, fontWeight: '800', letterSpacing: 0.94,
   },
   routineAction: {
     minHeight: 36, paddingHorizontal: 12, borderWidth: 1, borderRadius: 999,
@@ -6937,7 +6929,7 @@ const styles = StyleSheet.create({
     width: 44, height: 44, borderRadius: 22, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
   },
-  soundscapeHero: { padding: 16, paddingTop: 104, marginBottom: 12, minHeight: 210 },
+  soundscapeHero: { padding: 16, paddingTop: 104, marginTop: 10, marginBottom: 2, minHeight: 210 },
   soundscapeScene: {
     position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
     overflow: 'hidden',
@@ -6950,8 +6942,8 @@ const styles = StyleSheet.create({
   },
   soundscapeActiveLabel: {
     color: '#ffffff80',
-    fontSize: 10,
-    letterSpacing: 2,
+    fontSize: 11,
+    letterSpacing: 1.7,
     fontWeight: '700',
   },
   soundscapeActiveName: {
@@ -6963,8 +6955,8 @@ const styles = StyleSheet.create({
   soundscapeActiveMeta: { color: '#ffffff88', fontSize: 12, marginTop: 2 },
   soundscapeVolLabel: {
     color: '#ffffff80',
-    fontSize: 10,
-    letterSpacing: 1.5,
+    fontSize: 11,
+    letterSpacing: 1.27,
     fontWeight: '700',
     marginBottom: 2,
   },
@@ -6985,9 +6977,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   soundscapeName: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  soundscapeBlurb: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, marginTop: 4 },
+  soundscapeBlurb: { color: '#A1A2B5', fontSize: 11.5, lineHeight: 16, marginTop: 4 },
   soundscapeSoon: {
-    color: '#ffffff8C', fontSize: 9, letterSpacing: 1.5, fontWeight: '700',
+    color: '#ffffff8C', fontSize: 10, letterSpacing: 1.17, fontWeight: '700',
     paddingHorizontal: 8, paddingVertical: 3,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)', borderRadius: 999,
   },
@@ -7002,22 +6994,22 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   feedbackStampMark: {
-    color: '#A1A2B4', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#A1A2B4', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 22, lineHeight: 23,
   },
-  feedbackStampText: { color: '#9B9CAF', fontSize: 9.5, fontWeight: '700', marginTop: 3 },
+  feedbackStampText: { color: '#9B9CAF', fontSize: 11, fontWeight: '700', marginTop: 3 },
   feedbackPostcard: { marginTop: 10, paddingTop: 13 },
   feedbackPostcardTop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingBottom: 10,
   },
-  feedbackPostcardFrom: { color: '#D68097', fontSize: 8, fontWeight: '800', letterSpacing: 1.5 },
+  feedbackPostcardFrom: { color: '#D68097', fontSize: 10, fontWeight: '800', letterSpacing: 1.05 },
   feedbackPostmark: {
     width: 32, height: 38, borderWidth: 1, borderColor: '#D6809766',
     borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center',
     transform: [{ rotate: '4deg' }], backgroundColor: '#D6809712',
   },
-  feedbackPostmarkText: { color: '#D68097', fontSize: 9, fontWeight: '800', letterSpacing: 1 },
+  feedbackPostmarkText: { color: '#D68097', fontSize: 10, fontWeight: '800', letterSpacing: 0.78 },
   bugSubjectInput: {
     color: '#fff', fontSize: 14.5,
     paddingHorizontal: 16, paddingVertical: 14,
@@ -7063,25 +7055,25 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', marginRight: 16,
   },
   identityInitial: {
-    color: '#F7F3FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F7F3FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 42, lineHeight: 48,
   },
   identityCopy: { flex: 1 },
-  identityKicker: { color: '#B39BE0', fontSize: 8, fontWeight: '800', letterSpacing: 1.6 },
+  identityKicker: { color: '#B39BE0', fontSize: 10, fontWeight: '800', letterSpacing: 1.12 },
   identityName: {
-    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 23, lineHeight: 26, marginTop: 4,
   },
   identityTokens: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   identityToken: {
-    color: '#A1A2B5', fontSize: 7.5, fontWeight: '800', letterSpacing: 1,
+    color: '#A1A2B5', fontSize: 10, fontWeight: '800', letterSpacing: 0.7,
     borderWidth: 1, borderColor: 'rgba(179,155,224,0.28)',
     borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4,
   },
   profileCoordinates: { padding: 16 },
   profileFieldRow: { flexDirection: 'row', gap: 10 },
   profilePrivacyLine: {
-    color: '#A0A1B6', fontSize: 7.5, fontWeight: '800', letterSpacing: 1.3,
+    color: '#A0A1B6', fontSize: 10, fontWeight: '800', letterSpacing: 0.91,
     textAlign: 'center', marginTop: 14,
   },
 
@@ -7102,7 +7094,7 @@ const styles = StyleSheet.create({
   // Kept quiet on purpose: the temperament group carries the emphasis.
   mbtiResultType: {
     color: '#fff',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 24, letterSpacing: 3, fontWeight: '600',
   },
   mbtiResultGroup: { color: '#B39BE0', fontSize: 14, marginTop: 4, fontWeight: '700', letterSpacing: 1 },
@@ -7110,7 +7102,7 @@ const styles = StyleSheet.create({
 
   // Compatibility
   compatOrbitCard: { padding: 18, alignItems: 'center', marginTop: 8 },
-  compatOrbitKicker: { color: '#D8A0B0', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.7 },
+  compatOrbitKicker: { color: '#D8A0B0', fontSize: 10, fontWeight: '800', letterSpacing: 1.33 },
   compatOrbitRow: { width: 250, height: 150, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
   compatOrbit: {
     position: 'absolute', width: 112, height: 112, borderRadius: 56,
@@ -7119,15 +7111,15 @@ const styles = StyleSheet.create({
   },
   compatOrbitSelf: { left: 26 },
   compatOrbitPartner: { right: 26 },
-  compatOrbitGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontSize: 30, lineHeight: 33 },
-  compatOrbitName: { color: '#DAD8E4', fontSize: 10.5, fontWeight: '600', marginTop: 3, maxWidth: 80 },
+  compatOrbitGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 30, lineHeight: 33 },
+  compatOrbitName: { color: '#DAD8E4', fontSize: 11.5, fontWeight: '600', marginTop: 3, maxWidth: 80 },
   compatOrbitJoin: {
     width: 42, height: 42, borderRadius: 21, zIndex: 2,
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: '#D8A0B066', backgroundColor: '#191A31',
   },
   compatOrbitJoinText: { color: '#D8A0B0', fontSize: 18 },
-  compatOrbitHint: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 270 },
+  compatOrbitHint: { color: '#A1A2B5', fontSize: 11.5, lineHeight: 16, textAlign: 'center', maxWidth: 270 },
   compatCard: {
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderRadius: 14, padding: 14,
@@ -7143,29 +7135,29 @@ const styles = StyleSheet.create({
   // Sun-sign payoff card (Profile, Natal Chart) and the element pairing
   // result (Compatibility).
   sunSignCard: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
-  sunSignGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontSize: 42, marginRight: 16 },
+  sunSignGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 42, marginRight: 16 },
   sunSignIntention: {
     color: '#ffffffcc', fontSize: 12, fontStyle: 'italic',
     marginTop: 6, lineHeight: 17,
   },
   sunSignCaption: { color: '#ffffff8C', fontSize: 11, marginTop: 8, lineHeight: 15 },
   natalWheelCard: { alignItems: 'center', paddingVertical: 18, paddingHorizontal: 16, marginTop: 8 },
-  natalWheelKicker: { color: '#B39BE0', fontSize: 8.5, fontWeight: '800', letterSpacing: 1.8 },
+  natalWheelKicker: { color: '#B39BE0', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
   natalWheelWrap: { width: 236, height: 236, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
   natalWheelCenter: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
-  natalWheelGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontSize: 42, lineHeight: 46 },
+  natalWheelGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 42, lineHeight: 46 },
   natalWheelSign: {
-    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 18, lineHeight: 20,
   },
-  natalWheelMeta: { color: '#A1A2B5', fontSize: 7, fontWeight: '800', letterSpacing: 1, marginTop: 2 },
-  natalWheelCaption: { color: '#A1A2B5', fontSize: 10.5, lineHeight: 15, textAlign: 'center', maxWidth: 280 },
+  natalWheelMeta: { color: '#A1A2B5', fontSize: 10, fontWeight: '800', letterSpacing: 0.7, marginTop: 2 },
+  natalWheelCaption: { color: '#A1A2B5', fontSize: 11.5, lineHeight: 16, textAlign: 'center', maxWidth: 280 },
   compatSignsRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly',
     marginBottom: 12,
   },
   compatSignCol: { alignItems: 'center', flex: 1 },
-  compatPairGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontSize: 36 },
+  compatPairGlyph: { fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'], fontSize: 36 },
   compatPairJoin: { color: '#ffffff8C', fontSize: 18, paddingHorizontal: 6 },
   compatReflection: { color: '#ffffffcc', fontSize: 13, lineHeight: 20 },
   compatComingSoon: {
@@ -7180,12 +7172,11 @@ const styles = StyleSheet.create({
   // AI Insights
   aiIngredientsTray: { padding: 16, marginTop: 18 },
   aiIngredientsHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  aiIngredientsKicker: { color: '#8FB8DE', fontSize: 8, fontWeight: '800', letterSpacing: 1.6 },
+  aiIngredientsKicker: { color: '#8FB8DE', fontSize: 10, fontWeight: '800', letterSpacing: 1.12 },
   aiIngredientsTitle: {
-    color: '#F5F3FB', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#F5F3FB', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 19, lineHeight: 22, marginTop: 3,
   },
-  aiIngredientsGlyph: { color: '#8FB8DE', fontSize: 30, opacity: 0.75 },
   aiBtn: {
     paddingVertical: 13, borderRadius: 999, marginTop: 10, alignItems: 'center',
   },
@@ -7230,7 +7221,7 @@ const styles = StyleSheet.create({
   dreamGlow: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
   dreamDate: {
     color: '#d9b35c',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 16,
     letterSpacing: 1,
     textAlign: 'center',
@@ -7242,14 +7233,14 @@ const styles = StyleSheet.create({
   },
   dreamBody: {
     color: '#f3ead4',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 17,
     lineHeight: 26,
     letterSpacing: 0.2,
   },
   dreamSig: {
     color: '#d9b35c99',
-    fontFamily: 'CormorantGaramond_500Medium',
+    fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 13,
     fontStyle: 'italic',
     marginTop: 14,

@@ -18,6 +18,13 @@ This file records user-facing Simply Ambient releases. Version 2.0.0 is compared
 - Scenes gather speed when a sound starts and settle when it stops. They used to jump back to their first frame. Fans spin up and wind down, and a new fan speed takes over in place.
 - The scenes follow the Reduce Motion setting.
 - The breathing visual keeps turning for the whole practice on the web version. It used to stop after about thirty seconds.
+- Small text is larger on every screen: labels start at 10 points and descriptions at 11. Capricorn and Brown Noise trade a dark brown for a lighter one that is easy to read.
+- Before anything plays, the app rests in a deep indigo, and Start Session and Begin already wear the color of the tone they will play.
+- Each room in More has its own clear icon, shared by its tile and its page. Ceiling Fan, Desk Fan, and Vent Hum have new icons too.
+- Background rings appear only while sound plays and are fainter behind text. The affirmation and grounding cards keep their words clear of them.
+- The soundscape player comes first on its page.
+- Titles no longer lose the tail of a "y", long path names have room, numerals in serif type sit level, and the practice calendar is spaced properly.
+- Tab changes, opening a room, small messages, and the breathing visual switch are slower and softer. The daily quote fades on Android.
 
 ## 2.1.0 · December 2026
 

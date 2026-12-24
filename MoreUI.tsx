@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { AmbientVeil } from './AmbientUI';
+import type { IconProps } from 'phosphor-react-native';
 import { CLEAR_BORDER, CLEAR_FILL } from './Panels';
 
 // One background system for every screen: the More section rides the same
@@ -53,12 +54,12 @@ export function GlowCard({
 }
 
 export function EmptyStateCard({
-  glyph,
+  Icon,
   accent,
   line,
   hint,
 }: {
-  glyph: string;
+  Icon: React.ComponentType<IconProps>;
   accent: string;
   line: string;
   hint?: string;
@@ -66,7 +67,7 @@ export function EmptyStateCard({
   return (
     <View style={styles.emptyCard}>
       <View style={[styles.emptyGlyphWrap, { borderColor: accent + '44', backgroundColor: accent + '14' }]}>
-        <Text style={[styles.emptyGlyph, { color: accent }]}>{glyph}</Text>
+        <Icon size={26} color={accent} weight="duotone" />
       </View>
       <Text style={styles.emptyLine}>{line}</Text>
       {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
@@ -103,7 +104,6 @@ export function ActionPill({
         disabled && styles.disabled,
       ]}
     >
-      {primary ? <View style={styles.pillSheen} pointerEvents="none" /> : null}
       <Text
         numberOfLines={1}
         style={[styles.pillText, primary ? styles.pillTextPrimary : styles.pillTextGhost]}
@@ -187,7 +187,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, alignItems: 'center', justifyContent: 'center',
     marginBottom: 14,
   },
-  emptyGlyph: { fontSize: 24 },
   emptyLine: {
     color: '#F7F4FF', fontSize: 16, fontWeight: '600',
     textAlign: 'center', lineHeight: 22,
@@ -207,11 +206,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
   },
-  pillSheen: {
-    position: 'absolute', left: 1, right: 1, top: 1, height: '47%',
-    borderTopLeftRadius: 17, borderTopRightRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.10)',
-  },
   pillText: { fontSize: 13, fontWeight: '700', letterSpacing: 0 },
   pillTextPrimary: { color: '#0B0B1F' },
   pillTextGhost: { color: '#DAD8E6' },
@@ -230,9 +224,9 @@ const styles = StyleSheet.create({
   sectionGroup: { marginTop: 30 },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   sectionMarker: { width: 18, height: 2, borderRadius: 1, marginRight: 9 },
-  sectionEyebrow: { fontSize: 9.5, fontWeight: '800', letterSpacing: 2.3 },
+  sectionEyebrow: { fontSize: 11, fontWeight: '800', letterSpacing: 1.95 },
   sectionTitle: {
-    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium',
+    color: '#FAF8FF', fontFamily: 'CormorantGaramond_500Medium', fontVariant: ['lining-nums'],
     fontSize: 25, lineHeight: 29, letterSpacing: 0.3,
   },
   sectionSubtitle: { color: '#A0A1B6', fontSize: 11.5, lineHeight: 17, marginTop: 2 },
